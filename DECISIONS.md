@@ -1310,3 +1310,25 @@ Step 2 of the holiday plan (`FERIEPLAN.md`, 27 Nov 2026).
   sign here can come from them. The policy rate and the ECB rate are named as not measured (too few steps).
 - **Not built:** the Fed's dot-plot median (its projection tables are HTML pages; the ECB publishes no path), market-implied paths
   (forward rates; no free source with terms that allow it), and report-day moves per stock (nine days are too few).
+
+## D74. The record step checks that the closed session arrived
+
+Found in the night session of 30 Nov 2026 (D73 is the rates step on the holiday branch).
+
+- **The fault.** On 27 Nov 2026 the signal task ran at 09:03 Oslo time, three minutes after the open. `oq record
+  --closed-only` said «bars to 2026-11-26» and «ok», but Yahoo delivered no bar for 26 Nov for any of the 65 stocks
+  (the currencies got theirs). The desk and the digest read the close of 25 Nov; only the desk's data line said so.
+  Why Yahoo left the bar out that early is not established: a read-only probe was left running for the open of
+  30 Nov (`natt-2026-11-30/aapning_yahoo.log`, outside git).
+- **The fix.** After a `--closed-only` run of every stock the record step reads the store: if more than a fifth of
+  the stocks traded in the last ten days lack the bar of the closed session, it waits four minutes
+  (`OSLOQUANT_RETRY_SECONDS`), fetches the bars once more, and if the session is still missing prints a WARNING and
+  writes a failed attempt to the run log («sluttkurs for … mangler for N av M aksjer etter to forsøk»), so the
+  data-health page and the front page show it. The exit code stays 0: the digest still goes out, on the older close,
+  and says so.
+- **The runs the laptop loses.** The task was cut off on 25 Nov 22:21, 28 Nov 03:24 and 29 Nov 18:02 (the weekly
+  summary) seconds after it started. Windows' own log gives the reasons: «Lid», «Standby Battery Budget Exceeded»,
+  «Hibernate from Sleep». A run that started counts as run, so it is not caught up. The two task scripts now ask
+  Windows not to idle-sleep while they run (`SetThreadExecutionState`, released when the script ends). That covers a
+  laptop that is open and idle; it cannot keep a closed lid or a drained battery awake. The honest fix for those is
+  outside the code: the laptop open and on power at 17:45, or the daily run moved off the laptop.

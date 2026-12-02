@@ -120,8 +120,60 @@ def record(
             sources.record_run(key, not summary.failed, f"{len(summary.failed)} feilet ({failed})" if summary.failed else None,
                                time.monotonic() - t0, summary.rows)
         console.print(f"[green]ok[/green] {summary}" if not summary.failed else f"[yellow]partly[/yellow] {summary}")
+    if closed_only and not stock_codes:
+        _confirm_closed_session(client.CLOSED_ONLY, [s for s, _ in steps if s.__name__ in ("Stock1dAdjKdata", "Stock1dKdata")], force)
     client.CLOSED_ONLY = None
     sources.clear_cache()
+
+
+#: a run counts as short of the closed session when more than this share of the traded stocks lack its bar
+MISSING_SHARE = 0.2
+
+
+def _missing_closed_session(session) -> tuple[list[str], int]:
+    """The stocks traded in the last ten days whose newest stored bar is older than ``session``, and how many were traded."""
+    import pandas as pd
+
+    from osloquant.domain import Stock1dAdjKdata
+
+    df = Stock1dAdjKdata.query_data(start_timestamp=session - pd.Timedelta(days=10), columns=["code", "timestamp"])
+    if df is None or df.empty:
+        return [], 0
+    last = pd.to_datetime(df["timestamp"]).dt.normalize().groupby(df["code"]).max()
+    return sorted(last.index[last < session]), len(last)
+
+
+def _confirm_closed_session(session, schemas, force: bool, wait: float | None = None) -> bool:
+    """Did the bar of the newest closed session arrive? On 27 Nov 2026 a run three minutes after the open stored no
+    bar for the day before for any stock, and the desk and the digest read a close two days old without the record
+    step saying anything (D74). Yahoo sometimes lags: wait, fetch the bars once more, and if the session is still
+    missing say so here and in the run log, so the data-health page and the front page show it."""
+    import os
+    import time
+
+    from osloquant.dashboard import sources
+    from osloquant.recorders.yahoo import client
+
+    missing, traded = _missing_closed_session(session)
+    if not traded or len(missing) <= MISSING_SHARE * traded:
+        return True
+    wait = float(os.environ.get("OSLOQUANT_RETRY_SECONDS", "240")) if wait is None else wait
+    console.print(f"[yellow]the store has no bar for {session:%Y-%m-%d} for {len(missing)} of {traded} stocks: "
+                  f"trying again in {wait:.0f} seconds[/yellow]")
+    time.sleep(wait)
+    client.clear_history_cache()
+    for schema in schemas:
+        summary = schema.record_data(provider="yahoo", force_update=force)
+        console.print(f"[green]ok[/green] {summary} (second try)")
+    missing, traded = _missing_closed_session(session)
+    if not traded or len(missing) <= MISSING_SHARE * traded:
+        console.print(f"the bar for {session:%Y-%m-%d} arrived on the second try")
+        return True
+    text = f"sluttkurs for {session:%Y-%m-%d} mangler for {len(missing)} av {traded} aksjer etter to forsøk"
+    console.print(f"[red]WARNING: no bar for {session:%Y-%m-%d} for {len(missing)} of {traded} stocks after two tries – "
+                  f"the desk and the digest will read an older close[/red]")
+    sources.record_run("prices_adj", False, text)
+    return False
 
 
 @app.command()

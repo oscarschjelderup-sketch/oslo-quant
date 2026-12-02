@@ -20,6 +20,13 @@ $OutputEncoding = [System.Text.Encoding]::UTF8
 $env:COLUMNS = "160"
 $ErrorActionPreference = "Continue"
 
+# A catch-up run is often started the moment the laptop wakes; ask Windows not to idle-sleep while the script runs
+# (released when the script ends). It cannot keep a closed lid or an empty battery awake (D74).
+try {
+    $awake = Add-Type -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f);' -Name Awake -Namespace OsloQuant -PassThru
+    [void]$awake::SetThreadExecutionState([uint32]"0x80000001")   # ES_CONTINUOUS | ES_SYSTEM_REQUIRED
+} catch { }
+
 "=== $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') ===" | Out-File -FilePath $log -Append -Encoding utf8
 if (-not (Test-Path $oq)) {
     "oq is not installed at $oq. Create the environment first: uv venv; uv pip install -e ." | Out-File -FilePath $log -Append -Encoding utf8
