@@ -3,7 +3,7 @@
 `oq app --install` puts a shortcut named "Oslo Børs-dashbord" on the desktop and in the Start menu. The shortcut runs
 this module with the virtual environment's ``pythonw.exe`` (no console window): if nothing answers on the dashboard's
 port it starts ``oq dashboard --no-browser`` in the background (no window; output to ``~/osloquant-home/app/
-dashboard.log``), waits until ``/ping`` answers, and opens the dashboard in an app window – Edge or Chrome with
+dashboard.log``), waits until ``/ping`` answers, and opens the dashboard in an app window – Chrome or Edge with
 ``--app=``, so it has its own window, taskbar entry and icon and no address bar. When the dashboard is already
 running (the evening task, a terminal, Claude's preview) it is reused, never started twice. Closing the window leaves
 the server running, as a terminal-started dashboard does; it stops with the PC or the process.
@@ -32,11 +32,12 @@ WAIT_SECONDS = 120
 BG = (11, 92, 92)            # the nav bar's --accent-dark
 FG = (255, 255, 255)
 ICO_SIZES = (16, 24, 32, 48, 64, 256)
+#: Chrome first when it is installed (Oscar's browser, 2 Dec 2026), Edge otherwise – Windows always has Edge
 BROWSERS = (
-    r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-    r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
     r"C:\Program Files\Google\Chrome\Application\chrome.exe",
     r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+    r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+    r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
 )
 CREATE_NO_WINDOW = 0x08000000
 CREATE_NEW_PROCESS_GROUP = 0x00000200
@@ -138,7 +139,7 @@ def wait_up(port: int = PORT, seconds: float = WAIT_SECONDS, proc=None, sleep=ti
 
 
 def open_window(port: int = PORT, browser: str | None = None, popen=subprocess.Popen) -> str:
-    """The dashboard in an app window (Edge or Chrome ``--app``); the default browser if neither is installed."""
+    """The dashboard in an app window (Chrome or Edge ``--app``); the default browser if neither is installed."""
     browser = browser or find_browser()
     if browser:
         popen([browser, f"--app={url(port)}", "--window-size=1440,960"], close_fds=True)
