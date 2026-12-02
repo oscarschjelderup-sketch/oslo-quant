@@ -43,3 +43,12 @@ def test_a_symbol_that_fails_twice_is_left_out_as_before(monkeypatch):
     _fake_yfinance(monkeypatch, alone_ok=False)
     out = fd._yahoo_histories({"brent": "BZ=F", "kobber": "HG=F"})
     assert "kobber" not in out and "brent" in out
+
+
+def test_the_app_window_prefers_chrome_and_falls_back_to_edge(tmp_path):
+    from osloquant.dashboard import desktop as dt
+
+    assert "chrome.exe" in dt.BROWSERS[0] and "msedge.exe" in dt.BROWSERS[-1]
+    edge = tmp_path / "msedge.exe"
+    edge.write_text("")
+    assert dt.find_browser((str(tmp_path / "chrome.exe"), str(edge))) == str(edge)      # no Chrome: Edge
