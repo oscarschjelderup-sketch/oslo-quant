@@ -401,12 +401,21 @@ def _nb_history(flow_key: str, n: int = MACRO_OBS) -> dict:
 
 
 def _yahoo_histories(symbols: dict[str, str]) -> dict[str, dict]:
+    import pandas as pd
     import yfinance as yf
 
     df = yf.download(list(symbols.values()), period="3y", interval="1d", progress=False, auto_adjust=False)["Close"]
     out = {}
     for key, sym in symbols.items():
         s = df[sym].dropna() if sym in df else None
+        if s is None or not len(s):
+            # one symbol can drop out of the shared download while it answers on its own a moment later (copper, 1 Dec
+            # 2026): ask once more for that symbol alone before the page says «ingen data fra Yahoo»
+            try:
+                s = yf.Ticker(sym).history(period="3y", interval="1d", auto_adjust=False)["Close"].dropna()
+                s.index = pd.DatetimeIndex(s.index).tz_localize(None) if pd.DatetimeIndex(s.index).tz is not None else s.index
+            except Exception:  # noqa: BLE001 – a second failure leaves the old history in place, as before
+                s = None
         if s is not None and len(s):
             out[key] = {"t": [f"{d:%Y-%m-%d}" for d in s.index], "v": [round(float(v), 4) for v in s.tolist()]}
     return out
