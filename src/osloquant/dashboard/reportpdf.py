@@ -18,6 +18,8 @@ from osloquant import judgements as jg
 from osloquant.dashboard.dates import dato
 
 FNAME = re.compile(r"^(?P<code>[A-Z0-9]+)_Research_Report_(?P<date>\d{4}-\d{2}-\d{2})\.pdf$")
+#: a report as the Toolkit leaves it in examples/<CASE>/report/ – a draft the build gate refused carries «_draft»
+TOOLKIT_NAME = re.compile(r"^(?P<code>[A-Z0-9]+)_Research_Report_(?P<date>\d{4}-\d{2}-\d{2})(?P<draft>_draft)?\.pdf$")
 SAFE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,120}\.pdf$")
 EST_ROWS = (("rev", "Revenue", 0), ("ebitdaal", "EBITDA after leases", 0), ("ebit_adj", "EBIT adj.", 0), ("eps", "EPS", 2))
 TP_TOL = 0.5          # NOK; a report target this close to the view's target is the same target
@@ -35,21 +37,49 @@ def safe_name(name: str) -> bool:
     return bool(SAFE.match(name or "")) and ".." not in name
 
 
-def publish(code: str, pdf: Path, estimates: Path | None = None, meta: dict | None = None) -> Path:
+def publish(code: str, pdf: Path, estimates: Path | None = None, meta: dict | None = None, as_name: str | None = None) -> Path:
     """Copy a report and its estimates snapshot into the home folder (add-only; an existing file of the same name is
-    replaced only if the new one differs). Returns the folder."""
+    replaced only if the new one differs). ``as_name`` stores the PDF under another name (a draft's «_draft» dropped).
+    Returns the folder."""
     code = code.upper()
-    m = FNAME.match(Path(pdf).name)
+    name = as_name or Path(pdf).name
+    m = FNAME.match(name)
     if not m or m.group("code") != code:
-        raise ValueError(f"the file name must be {code}_Research_Report_YYYY-MM-DD.pdf, got {Path(pdf).name}")
+        raise ValueError(f"the file name must be {code}_Research_Report_YYYY-MM-DD.pdf, got {name}")
     d = folder(code)
     d.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(pdf, d / Path(pdf).name)
+    shutil.copyfile(pdf, d / name)
     if estimates is not None:
         shutil.copyfile(estimates, d / f"estimates_{m.group('date')}.json")
     if meta is not None:
         (d / f"meta_{m.group('date')}.json").write_text(json.dumps(meta, indent=1, ensure_ascii=False), encoding="utf-8")
     return d
+
+
+def import_toolkit(dirs: list[Path]) -> list[dict]:
+    """Every report the Equity Research Toolkit holds, into the dashboard (DECISIONS D75). ``dirs`` are Toolkit
+    checkouts (their ``examples/*/report/`` folders are read) or report folders themselves (a private case kept out
+    of the repository). Per PDF: the estimates snapshot of the same date when there is one, and for the newest PDF
+    in a folder the build gate's verdict from ``gate.json``. A draft («_draft», or the newest report of a folder whose
+    gate failed) is marked «utkast». Only adds or replaces files under cases/reports_pdf; returns what was copied."""
+    done = []
+    for base in dirs:
+        base = Path(base)
+        folders = sorted(base.glob("examples/*/report")) if (base / "examples").is_dir() else [base]
+        for f in folders:
+            pdfs = sorted((p for p in f.glob("*.pdf") if TOOLKIT_NAME.match(p.name)), key=lambda p: TOOLKIT_NAME.match(p.name).group("date"))
+            gate = _json(f / "gate.json") or {}
+            for i, pdf in enumerate(pdfs):
+                m = TOOLKIT_NAME.match(pdf.name)
+                code, date, newest = m.group("code"), m.group("date"), i == len(pdfs) - 1
+                gate_ok = gate.get("ok") if newest and "ok" in gate else None
+                draft = bool(m.group("draft")) or gate_ok is False
+                est = f / f"estimates_{date}.json"
+                meta = {"kind": "utkast" if draft else "rapport", "title": f"{code} {date}", "pages": pages_of(pdf), "gate_ok": gate_ok,
+                        "built": date, "source": str(pdf)}
+                publish(code, pdf, est if est.exists() else None, meta, as_name=f"{code}_Research_Report_{date}.pdf")
+                done.append({"code": code, "date": date, "kind": meta["kind"], "gate_ok": gate_ok, "estimates": est.exists(), "from": str(pdf)})
+    return done
 
 
 def _json(p: Path) -> dict | None:
@@ -141,9 +171,11 @@ def block_html(code: str, ents: list[dict], rev: dict | None, mismatch: dict | N
     if not ents:
         return ('<h2>Rapporter</h2><div class="card"><p class="empty">Ingen rapport for selskapet ennå.</p>'
                 f'<div class="src">Rapportbyggeren i Equity Research Toolkit legger PDF og estimater i ~/osloquant-home/cases/reports_pdf/{E(code)}/ ved bygg '
-                '(build_report.py). Første rapport viser estimatene; den andre viser revisjonen mot den første.</div></div>')
+                '(build_report.py), og <code>oq reports import &lt;Toolkit-mappe&gt;</code> henter alle rapportene som allerede finnes. Rapporten åpnes da her på siden. '
+                'Første rapport viser estimatene; den andre viser revisjonen mot den første.</div></div>')
     rows = "".join(
-        f'<tr><td><a href="{E(e["url"])}" target="_blank" rel="noopener">{dato(e["date"])}</a></td><td>{E(e.get("kind") or "–")}</td>'
+        f'<tr><td><a href="{E(e["url"])}" class="pdf-open" data-pdf="{E(e["url"])}" data-label="{E(_label(e))}">{dato(e["date"])}</a> '
+        f'<a href="{E(e["url"])}" target="_blank" rel="noopener" title="Åpne i ny fane" class="src">↗</a></td><td>{E(e.get("kind") or "–")}</td>'
         f'<td>{E(e.get("rating") or "–")}</td><td>{_g(e.get("tp"))}</td><td>{_n(e.get("dcf"), 1)}</td>'
         f'<td>{_px(e)}</td>'
         f'<td>{e["pages"] if e.get("pages") else "–"}</td><td>{"✓" if e.get("gate_ok") else ("–" if e.get("gate_ok") is None else "✗")}</td>'
@@ -165,9 +197,36 @@ def block_html(code: str, ents: list[dict], rev: dict | None, mismatch: dict | N
         rv = (f'<h3 style="margin-top:12px">Siste estimat mot forrige ({E(rev["old_date"])} → {E(rev["new_date"])})</h3><p>{head}</p>'
               '<table class="odds"><thead><tr><th>Linje</th><th>År</th><th>Forrige</th><th>Siste</th><th>Endring</th></tr></thead>'
               f'<tbody>{rrows}</tbody></table><div class="src">Estimater merket EST i rapporten; NOKm, EPS i NOK. Fra estimates_&lt;dato&gt;.json ved siden av PDF-ene.</div>')
-    return (f'<h2>Rapporter</h2><div class="card">{mm}{table}{rv}'
+    return (f'<h2>Rapporter</h2><div class="card">{mm}{viewer_html(code, ents[0])}<h3 style="margin-top:14px">Alle utgaver</h3>{table}{rv}'
             '<div class="src">PDF-ene åpnes fra ~/osloquant-home/cases/reports_pdf/ (privat). Kursmål, DCF og kurs fra rapportens estimatfil; «Port» = byggeporten '
             '(verify_dcf, audit, case gate, stress) bestått da rapporten ble bygget.</div></div>')
+
+
+def _label(e: dict) -> str:
+    bits = [f"Rapport {dato(e['date'])}"]
+    if e.get("kind") == "utkast":
+        bits.append("utkast – byggeporten ikke bestått")
+    if e.get("pages"):
+        bits.append(f"{e['pages']} sider")
+    return " · ".join(bits)
+
+
+def viewer_html(code: str, e: dict) -> str:
+    """The newest report open in the page (the browser's own PDF viewer), with the other editions one click away in
+    the table under it. The frame loads lazily, so a stock page whose Rapporter tab is never opened costs nothing."""
+    from osloquant.dashboard.render import E
+
+    fid = f"pdf-{code.upper()}"
+    return (f'<div class="pdfview" data-frame="{fid}"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:4px 0 6px">'
+            f'<b class="pdf-label">{E(_label(e))}</b><a class="pdf-tab" href="{E(e["url"])}" target="_blank" rel="noopener">Åpne i ny fane ↗</a></div>'
+            f'<iframe id="{fid}" title="Rapport {E(code)}" src="{E(e["url"])}#view=FitH" loading="lazy" '
+            'style="width:100%;height:85vh;min-height:560px;border:1px solid #d5dde2;border-radius:6px;background:#eef1f3"></iframe></div>'
+            # one listener on the card: the table of editions comes after this script, so its links do not exist yet
+            '<script>(function(){var card=document.currentScript.closest(".card");if(!card)return;'
+            'card.addEventListener("click",function(ev){var a=ev.target.closest&&ev.target.closest("a.pdf-open");if(!a)return;'
+            'var f=card.querySelector(".pdfview iframe");if(!f)return;ev.preventDefault();'
+            'f.src=a.dataset.pdf+"#view=FitH";card.querySelector(".pdf-label").textContent=a.dataset.label;'
+            'card.querySelector(".pdf-tab").href=a.dataset.pdf;card.querySelector(".pdfview").scrollIntoView({behavior:"smooth",block:"start"});});})();</script>')
 
 
 def _g(v) -> str:

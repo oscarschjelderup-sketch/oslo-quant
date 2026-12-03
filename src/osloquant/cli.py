@@ -1571,6 +1571,22 @@ def reports_dryrun(
         raise typer.Exit(2)
 
 
+@reports_app.command("import")
+def reports_import(
+    dirs: list[Path] = typer.Argument(..., help="Equity Research Toolkit checkouts (examples/*/report/ is read) or report folders (a private case)."),
+) -> None:
+    """Copy every research report the Toolkit holds into the dashboard, so it opens on the stock page's Rapporter
+    tab (DECISIONS D75). Drafts the build gate refused are marked «utkast». Adds files only."""
+    _setup()
+    from osloquant.dashboard import reportpdf as rpdf
+
+    done = rpdf.import_toolkit(dirs)
+    for d in done:
+        gate = {True: "port ok", False: "port feilet", None: "port –"}[d["gate_ok"]]
+        console.print(f"{d['code']:<6} {d['date']}  {d['kind']:<7} {gate:<11} {'estimater' if d['estimates'] else 'uten estimater'}  {d['from']}")
+    console.print(f"{len(done)} rapport(er) til {rpdf.root()}" if done else "[yellow]ingen rapport funnet[/yellow]")
+
+
 # ------------------------------------------------------------------------------------------------ insiders and shorts
 insiders_app = typer.Typer(
     help="Primary-insider notifications (NewsWeb) and public short positions (Finanstilsynet): fetch and measure.",

@@ -1332,3 +1332,20 @@ Found in the night session of 30 Nov 2026 (D73 is the rates step on the holiday 
   Windows not to idle-sleep while they run (`SetThreadExecutionState`, released when the script ends). That covers a
   laptop that is open and idle; it cannot keep a closed lid or a drained battery awake. The honest fix for those is
   outside the code: the laptop open and on power at 17:45, or the daily run moved off the laptop.
+
+## D75. The research reports open in the stock page
+
+Asked for on 3 Dec 2026: the long PDF reports from the Equity Research Toolkit should open in the dashboard, under
+each stock, not in a separate window.
+
+- **In the page.** The Rapporter tab's «Mine rapporter» card now shows the newest report in a frame, in the
+  browser's own PDF viewer (fit to width, 85 % of the window high). The table of editions under it loads any older
+  edition into the same frame; a small «↗» still opens one in a new tab. The frame loads lazily, so a stock page
+  whose Rapporter tab is never opened downloads nothing. The tab carries the number of reports as a badge.
+- **Getting them in.** The Toolkit's builder already copies each new report into `cases/reports_pdf/<CODE>/`. The
+  reports built before that, or on another machine, come in with `oq reports import <Toolkit checkout or report
+  folder> ...`: it reads `examples/*/report/`, takes the estimates snapshot of the same date, and for the newest
+  report of a case the build gate's verdict from `gate.json`. A draft the gate refused (`_draft` in the name, or a
+  failed gate) is stored under the normal name and marked «utkast», and the viewer says so above the page.
+- **Private cases** stay private: a report folder outside the repository (the Outlet case) can be imported by
+  pointing at the folder; the files land only in the private home.

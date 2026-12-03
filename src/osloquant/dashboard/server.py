@@ -144,7 +144,7 @@ def stock_context(code: str) -> dict:
     insiders = _insiders(code, insider_items)
     overview, periods = _price_chart(snap, code, c, tab, insider_items)
     return dict(status=st, case=c, name=snap.names.get(code, c.name if c else code), group=snap.group(code), lightcase=lcm.load(code),
-                next_event=nxt, today=today, reports_html=reports_html, afterreport_html=ar.block_html(code, ar.load(code)),
+                next_event=nxt, today=today, reports_html=reports_html, report_count=len(ents), afterreport_html=ar.block_html(code, ar.load(code)),
                 long_chart=overview, periods=periods, **tab,
                 update_html=_update_html(code, c, today),
                 inversion_html=_inversion_html(code, c, lp[0] if lp else None),

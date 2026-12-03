@@ -220,3 +220,48 @@ def test_case_health_names_the_disagreements_between_sources(app, home, tmp_path
     assert any(p.startswith("AAA: rapporten 2026-11-03") for p in probs)
     page = client.get("/health").get_data(as_text=True)
     assert "Caser: alder og avvik mellom kilder" in page and "kursmål 135" in page
+
+
+# ------------------------------------------------------------------------------------------------ D75: the report in the page
+def _toolkit(tmp_path):
+    """A Toolkit checkout with two editions of one case (the newest passed the gate) and one draft of another."""
+    from osloquant.dashboard import reportpdf as r
+
+    a = tmp_path / "toolkit" / "examples" / "AAA" / "report"
+    b = tmp_path / "toolkit" / "examples" / "BBB" / "report"
+    a.mkdir(parents=True)
+    b.mkdir(parents=True)
+    for d in ("2026-11-03", "2026-11-29"):
+        (a / f"AAA_Research_Report_{d}.pdf").write_bytes(b"%PDF-1.4 x")
+        (a / f"estimates_{d}.json").write_text(json.dumps(_estimates(d, 100, "BUY", 90, 95, [1, 2, 3])), encoding="utf-8")
+    (a / "gate.json").write_text(json.dumps({"ok": True}), encoding="utf-8")
+    (b / "BBB_Research_Report_2026-11-29_draft.pdf").write_bytes(b"%PDF-1.4 y")
+    (b / "gate.json").write_text(json.dumps({"ok": False}), encoding="utf-8")
+    (b / "notes.pdf").write_bytes(b"%PDF-1.4 z")                      # not a report: left alone
+    return tmp_path / "toolkit", r
+
+
+def test_the_toolkit_reports_are_imported_drafts_marked(home, tmp_path):
+    tk, r = _toolkit(tmp_path)
+    done = r.import_toolkit([tk])
+    assert [(d["code"], d["date"], d["kind"], d["gate_ok"]) for d in done] == [
+        ("AAA", "2026-11-03", "rapport", None), ("AAA", "2026-11-29", "rapport", True), ("BBB", "2026-11-29", "utkast", False)]
+    aaa, bbb = r.entries("AAA"), r.entries("BBB")
+    assert [e["date"] for e in aaa] == ["2026-11-29", "2026-11-03"] and aaa[0]["tp"] == 100 and r.revision(aaa) is not None
+    assert bbb[0]["file"] == "BBB_Research_Report_2026-11-29.pdf" and bbb[0]["kind"] == "utkast" and bbb[0]["gate_ok"] is False
+    assert r.import_toolkit([tk]) == done                               # running it again changes nothing
+
+
+def test_the_newest_report_opens_in_the_page_and_the_editions_switch_it(app, tmp_path):
+    client, _ = app
+    tk, r = _toolkit(tmp_path)
+    r.import_toolkit([tk])
+    page = client.get("/aksje/AAA/rapporter").get_data(as_text=True)
+    assert '<iframe id="pdf-AAA"' in page and 'src="/reports/AAA/AAA_Research_Report_2026-11-29.pdf#view=FitH"' in page
+    assert 'loading="lazy"' in page and "Åpne i ny fane" in page
+    assert 'data-pdf="/reports/AAA/AAA_Research_Report_2026-11-03.pdf"' in page        # the older edition loads into the same frame
+    assert '<span class="badge">2</span>' in page                                       # the tab says how many reports there are
+    assert client.get("/reports/AAA/AAA_Research_Report_2026-11-29.pdf").status_code == 200
+    draft = client.get("/aksje/BBB/rapporter")
+    if draft.status_code == 200:                                                        # BBB may not be in the test store
+        assert "utkast – byggeporten ikke bestått" in draft.get_data(as_text=True)

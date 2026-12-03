@@ -507,7 +507,8 @@ def reports_panel(code: str, ctx: dict) -> str:
     company = (f'<div class="grid2"><div class="card"><h3>Selskapets rapporter (NewsWeb)</h3>{nwh}<div class="src">Oslo Børs NewsWeb via rapportleseren (~/osloquant-home/reports/{E(code)}/, privat bruk). Lenkene går til meldingen; PDF-en er den nedlastede rapporten.</div></div>'
                f'<div class="card"><h3>Webcast og presentasjoner</h3>{wch}<div class="src">Meldinger fra NewsWeb-bufferen med «webcast», «presentation» eller «invitation» i tittelen.</div></div></div>')
     mine = (ctx.get("reports_html") or "").replace("<h2>Rapporter</h2>", "<h2>Mine rapporter</h2>")
-    parts = [events, company, mine]
+    # a published report is what the tab is opened for: it goes first, the calendar and NewsWeb under it (D75)
+    parts = [mine, events, company] if ctx.get("report_count") else [events, company, mine]
     if ctx["case"] and (ctx["case"].view or ctx["case"].history):
         parts.append(rd.report_block(code, ctx.get("report")))
     parts += [ctx.get("baserate_html", ""), ctx.get("afterreport_html", ""), ctx.get("forecast_html", "")]
@@ -606,7 +607,7 @@ def stock_page(code: str, ctx: dict) -> str:
     tab = ctx.get("tab") if ctx.get("tab") in TAB_KEYS else "oversikt"
     sub = ctx.get("subtab") if ctx.get("subtab") in SUB_KEYS else "oversikt"
     msgs = "".join(f'<div class="err">{E(m)}</div>' for m in ctx.get("errors", [])) + "".join(f'<div class="ok">{E(m)}</div>' for m in ctx.get("ok", []))
-    badges = {"vurdering": 1 if ctx.get("update_html") else 0}
+    badges = {"vurdering": 1 if ctx.get("update_html") else 0, "rapporter": ctx.get("report_count") or 0}
     panels = [_panel("oversikt", tab, overview_panel(code, ctx)), _panel("regnskap", tab, accounts_panel(code, ctx, sub)),
               _panel("verdsettelse", tab, valuation_panel(code, ctx)), _panel("teknisk", tab, technical_panel(code, ctx)),
               _panel("rapporter", tab, reports_panel(code, ctx)), _panel("eiere", tab, owners_panel(code, ctx)),
