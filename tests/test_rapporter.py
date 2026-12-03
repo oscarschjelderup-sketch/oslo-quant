@@ -56,9 +56,11 @@ def _publish(tmp_path, code, date, tp, rating, price, dcf, rev, kind="Update"):
 def app(monkeypatch, home):
     snap = _snapshot()
     monkeypatch.setattr(mk, "snapshot", lambda: snap)
+    # the event is always a month ahead: a fixed date fell behind the clock on 2 Dec 2026 and the page left it out
+    q4 = f"{date.today() + timedelta(days=30):%Y-%m-%d}"
     sg.book_path().write_text(
         "entries:\n  - code: AAA\n    name: Alpha\n    rating: BUY\n    valuation_date: 2026-01-05\n    price_at_valuation: 100\n"
-        "    target: 120\n    bear: 70\n    bull: 150\n    events:\n      - {date: 2026-12-01, what: Q4 report}\n"
+        "    target: 120\n    bear: 70\n    bull: 150\n    events:\n      - {date: " + q4 + ", what: Q4 report}\n"
         "    kill:\n      - margin below 10%\n", encoding="utf-8")
     a = server.create_app()
     a.testing = True
