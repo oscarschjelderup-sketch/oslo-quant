@@ -606,7 +606,7 @@ def stock_page(code: str, ctx: dict) -> str:
     tab = ctx.get("tab") if ctx.get("tab") in TAB_KEYS else "oversikt"
     sub = ctx.get("subtab") if ctx.get("subtab") in SUB_KEYS else "oversikt"
     msgs = "".join(f'<div class="err">{E(m)}</div>' for m in ctx.get("errors", [])) + "".join(f'<div class="ok">{E(m)}</div>' for m in ctx.get("ok", []))
-    badges = {"vurdering": 1 if ctx.get("update_html") else 0}
+    badges = {"vurdering": 1 if ctx.get("update_html") else 0, "rapporter": ctx.get("report_count") or 0}
     panels = [_panel("oversikt", tab, overview_panel(code, ctx)), _panel("regnskap", tab, accounts_panel(code, ctx, sub)),
               _panel("verdsettelse", tab, valuation_panel(code, ctx)), _panel("teknisk", tab, technical_panel(code, ctx)),
               _panel("rapporter", tab, reports_panel(code, ctx)), _panel("eiere", tab, owners_panel(code, ctx)),
