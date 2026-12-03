@@ -221,11 +221,12 @@ def viewer_html(code: str, e: dict) -> str:
             f'<b class="pdf-label">{E(_label(e))}</b><a class="pdf-tab" href="{E(e["url"])}" target="_blank" rel="noopener">Åpne i ny fane ↗</a></div>'
             f'<iframe id="{fid}" title="Rapport {E(code)}" src="{E(e["url"])}#view=FitH" loading="lazy" '
             'style="width:100%;height:85vh;min-height:560px;border:1px solid #d5dde2;border-radius:6px;background:#eef1f3"></iframe></div>'
+            # one listener on the card: the table of editions comes after this script, so its links do not exist yet
             '<script>(function(){var card=document.currentScript.closest(".card");if(!card)return;'
-            'card.querySelectorAll("a.pdf-open").forEach(function(a){a.addEventListener("click",function(ev){'
+            'card.addEventListener("click",function(ev){var a=ev.target.closest&&ev.target.closest("a.pdf-open");if(!a)return;'
             'var f=card.querySelector(".pdfview iframe");if(!f)return;ev.preventDefault();'
             'f.src=a.dataset.pdf+"#view=FitH";card.querySelector(".pdf-label").textContent=a.dataset.label;'
-            'card.querySelector(".pdf-tab").href=a.dataset.pdf;card.querySelector(".pdfview").scrollIntoView({behavior:"smooth",block:"start"});});});})();</script>')
+            'card.querySelector(".pdf-tab").href=a.dataset.pdf;card.querySelector(".pdfview").scrollIntoView({behavior:"smooth",block:"start"});});})();</script>')
 
 
 def _g(v) -> str:

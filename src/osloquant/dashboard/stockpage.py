@@ -507,7 +507,8 @@ def reports_panel(code: str, ctx: dict) -> str:
     company = (f'<div class="grid2"><div class="card"><h3>Selskapets rapporter (NewsWeb)</h3>{nwh}<div class="src">Oslo Børs NewsWeb via rapportleseren (~/osloquant-home/reports/{E(code)}/, privat bruk). Lenkene går til meldingen; PDF-en er den nedlastede rapporten.</div></div>'
                f'<div class="card"><h3>Webcast og presentasjoner</h3>{wch}<div class="src">Meldinger fra NewsWeb-bufferen med «webcast», «presentation» eller «invitation» i tittelen.</div></div></div>')
     mine = (ctx.get("reports_html") or "").replace("<h2>Rapporter</h2>", "<h2>Mine rapporter</h2>")
-    parts = [events, company, mine]
+    # a published report is what the tab is opened for: it goes first, the calendar and NewsWeb under it (D75)
+    parts = [mine, events, company] if ctx.get("report_count") else [events, company, mine]
     if ctx["case"] and (ctx["case"].view or ctx["case"].history):
         parts.append(rd.report_block(code, ctx.get("report")))
     parts += [ctx.get("baserate_html", ""), ctx.get("afterreport_html", ""), ctx.get("forecast_html", "")]
