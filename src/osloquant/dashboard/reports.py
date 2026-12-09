@@ -430,6 +430,10 @@ def analyse(code: str, message_id: int, spec: dict, model: dict | None, kill_tex
     metrics = derive(figs, year, q, last_fy_figures(code, year - 1))
     if consensus is True:
         consensus = fetch_consensus(spec["consensus"]["mfn"], year, q) if (spec.get("consensus") or {}).get("mfn") else None
+        if consensus is None:           # no MFN release: the company's own consensus page, if it had the quarter (D79)
+            from osloquant.dashboard import consensus as cs
+
+            consensus = cs.for_quarter(code, year, q)
     case = case_values(model, spec.get("case") or {}, year)
     prev_m = (previous or {}).get("metrics", {})
     rows = []

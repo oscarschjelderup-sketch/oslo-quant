@@ -35,7 +35,8 @@ class Source:
     key: str
     name: str                # what a person calls it
     origin: str              # where it comes from
-    kind: str                # "table" (the store), "feed" (a cache file), "check" (a cached cross-check, D78), "file", "event"
+    kind: str                # "table" (the store), "feed" (a cache file), "estimates" (a cache file fetched per company when due,
+                             # D79), "check" (a cached cross-check, D78), "file", "event"
     cadence: str             # "daily" or "weekly"
     affects: str             # the numbers that lean on it
     ref: str                 # the schema name or the feed name
@@ -62,7 +63,13 @@ SOURCES: tuple[Source, ...] = (
            "skillet mellom «ikke notert i Oslo» og «mangler kurs» på Datahelse, i kursgrafen og i kursvarslene", "listings"),
     Source("ratepath", "Rentebanen", "Norges Banks pengepolitiske rapporter, skrevet av for hånd", "file", "report",
            "«Styringsrenten mot rentebanen» og rapportdagene i «Renter og sektorene» på makrosiden", "norges_bank_rate_path.yaml"),
-    Source("consensus", "Konsensus før rapport", "MFN (Modular Finance)", "event", "event", "konsensus-kolonnen i rapportanalysen (bare der den er registrert)", "consensus"),
+    Source("consensus", "Konsensus før rapport", "MFN (Modular Finance)", "event", "event", "konsensus-kolonnen i rapportanalysen (bare der den er registrert)", "consensus",
+           "ingen bruksvilkår funnet på mfn.se; robots.txt stenger .json, .xml, .rss og .atom, så bare artikkelsiden leses"),
+    Source("consensus_company", "Selskapenes egen konsensus", "selskapenes IR-sider: Equinor, Aker BP, Vår Energi, SATS, BW LPG, Telenor, AutoStore, DNB, Gjensidige, "
+           "TOMRA, Scatec, Yara", "estimates", "weekly", "konsensuskortet på aksjesiden (Verdsettelse), «Prisen krever» og rapportanalysen når MFN mangler", "consensus_company",
+           "hvert nettsted har egne vilkår (resources/consensus_sources.yaml): bare privat lesing, robots.txt sjekkes før hver henting, maks ukentlig og rundt rapporter"),
+    Source("consensus_yahoo", "Analytikerestimater (Yahoo)", "Yahoo Finance", "estimates", "weekly", "konsensuskortet når selskapet ikke har egen konsensus, og sammenligningen ved siden av",
+           "consensus_yahoo", "Yahoos vilkår: privat, ikke-kommersiell bruk; ett kall per aksje i uken"),
     # the two cross-checks of D78: they change no number, they say where Yahoo and a second source disagree
     Source("check_dividends", "Utbyttekontroll", "Oslo Børs NewsWeb (kategori 1101 EX DATE) og Norges Banks valutakurser, mot Yahoo", "check", "weekly",
            "ingen tall – «Kontroller» på Datahelse og kontroll-linjen på aksjesidens Regnskap-fane", "check_dividends",
@@ -348,7 +355,7 @@ def status(now: pd.Timestamp | None = None) -> list[dict]:
         else:
             st = _table_status(src, now, run) if src.kind == "table" else _feed_status(src, now, run)
         attempt, ok_at = _oslo(run.get("last_attempt")), _oslo(run.get("last_ok"))
-        if src.kind in ("feed", "check") and ok_at is None:
+        if src.kind in ("feed", "estimates", "check") and ok_at is None:
             ok_at = _oslo((fd.read(src.ref) or {}).get("fetched_at"))
         if src.kind == "file":
             ok_at = st.get("copied")

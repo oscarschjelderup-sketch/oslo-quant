@@ -1573,6 +1573,65 @@ def data_health() -> None:
         console.print(f"  {x}")
 
 
+# ------------------------------------------------------------------------------------------------ consensus (D79)
+consensus_app = typer.Typer(help="Analyst consensus: the companies' own pages (resources/consensus_sources.yaml) and Yahoo as the fallback (DECISIONS D79).",
+                            no_args_is_help=True)
+app.add_typer(consensus_app, name="consensus")
+
+
+def _universe_codes() -> list[str]:
+    from osloquant.recorders.yahoo.meta_recorder import load_universe
+
+    return sorted(load_universe()["code"])
+
+
+@consensus_app.command("refresh")
+def consensus_refresh(
+    codes: str | None = typer.Option(None, "--codes", help="Comma-separated codes (default: every registered company, the whole universe for Yahoo)."),
+    force: bool = typer.Option(False, "--force", help="Fetch even when not due (at most weekly, every other day around a report)."),
+    yahoo: bool = typer.Option(True, "--yahoo/--no-yahoo", help="Also Yahoo's estimates (one request per stock when due)."),
+) -> None:
+    """Fetch the consensus of every company that is due into the private cache; a failed fetch keeps the old one."""
+    _setup()
+    from osloquant.dashboard import consensus as cs
+
+    wanted = _codes(codes)
+    cs.refresh_companies(wanted, force=force, log=console.print)
+    if yahoo:
+        ys = cs.refresh_yahoo(wanted or _universe_codes(), force=force, log=console.print)
+        n = sum(1 for d in (ys.get("companies") or {}).values() if d.get("lines"))
+        console.print(f"  Yahoo: {n} stocks with estimates in the cache")
+
+
+@consensus_app.command("list")
+def consensus_list() -> None:
+    """Every company in the universe: does it publish its own consensus, is it fetched, and the cached edition."""
+    from osloquant.dashboard import consensus as cs
+
+    for r in cs.coverage_rows():
+        tail = (f"{r['edition'] or ''} ({r['date_text'] or 'uten dato'}), {r['lines']} linjer" if r["lines"] else (r["error"] or "")) if r["status"] == "fetch" else (r["why"] or "")
+        console.print(f"  {r['code']:<6} {r['status']:<7} {r['format'] or '':<9} {tail}"[:200])
+
+
+@consensus_app.command("show")
+def consensus_show(code: str = typer.Argument(..., help="The stock code, e.g. AKRBP.")) -> None:
+    """The cached consensus for one company: the company's own, Yahoo's and where they differ."""
+    from osloquant.dashboard import consensus as cs
+
+    v = cs.view(code.upper().removesuffix(".OL"))
+    for which in ("company", "yahoo"):
+        d = v[which]
+        if not d:
+            console.print(f"[yellow]{which}: none in the cache[/yellow]")
+            continue
+        console.print(f"[bold]{which}[/bold]: {d.get('source')} – {d.get('edition') or ''} {d.get('date_text') or ''}; analysts {d.get('analysts')}; fetched {d.get('fetched_at')}")
+        for ln in d["lines"]:
+            if ln.get("key"):
+                console.print(f"  {ln['key']:<14} {ln['label'][:40]:<40} " + "  ".join(f"{p}: {val:,.2f}" for p, val in ln["values"].items()))
+    for r in v["compare"]:
+        console.print(f"  {'OVER 5 %' if r['over'] else 'ok':<8} {r['key']:<8} {r['period']:<8} company {r['company']:,.2f} yahoo {r['yahoo']:,.2f} ({r['diff'] * 100:+.1f} %)")
+
+
 # ------------------------------------------------------------------------------------------------ reports
 reports_app = typer.Typer(help="Quarterly reports: read a PDF with a company's spec before the real one arrives.", no_args_is_help=True)
 app.add_typer(reports_app, name="reports")
@@ -2300,6 +2359,13 @@ def dashboard(
         out = feeds.refresh(sorted(market.snapshot().names))
         for name, status in out.items():
             console.print(f"  {name:<14} {'[green]ok[/]' if status == 'ok' else '[red]' + status + '[/]'}")
+        from osloquant.dashboard import consensus as cs
+
+        try:                                # the companies' own consensus and Yahoo's estimates, each only when due (D79)
+            cs.refresh_companies(log=lambda m: console.print(m))
+            cs.refresh_yahoo(sorted(market.snapshot().names), log=lambda m: console.print(m))
+        except Exception as e:  # noqa: BLE001 – the consensus must never stop the evening refresh
+            console.print(f"  consensus      [red]{type(e).__name__}: {e}[/]")
         from osloquant.dashboard import book, reports
 
         for c in book.cases():

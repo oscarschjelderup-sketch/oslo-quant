@@ -1,0 +1,355 @@
+# Where each company in the universe publishes its own analyst consensus (DECISIONS D79), read by
+# osloquant/dashboard/consensus.py. Checked by hand on 9 December 2026: the company's IR site (navigation, sitemap,
+# search), robots.txt for the path, and the site's terms of use. Every company in universe.yaml has a line.
+#
+#   status: fetch   – read automatically by the parser named in `parser` (at most weekly, more often around a report)
+#           listed  – the company publishes a consensus, but it is not fetched; `why` says why (shown on the page: Norwegian)
+#           none    – no consensus on the company's own site (what was checked is in `checked`)
+#   url:        the page that shows the consensus, or that links to the file
+#   format:     html | xlsx | pdf | image | js-widget | iframe
+#   source:     who compiles it and how (shown on the stock page, so in Norwegian)
+#   page_date:  the date the page showed when this file was written (the fetcher stores the date it reads each time)
+#   terms:      the clause in the site's terms that matters for automated reading (shown on the page: Norwegian)
+#   keys:       label (regular expression, matched from the start) -> line key, where the general mapping is not right
+#
+# Yahoo's estimates are the fallback for every company (feed consensus_yahoo); MFN's pre-report release (SATS, Scatec)
+# is still read by the report analysis (reports.yaml: consensus: {mfn: slug}).
+
+checked: "2026-12-09"
+user_agent: "oslo-quant private dashboard (personal, non-commercial)"
+
+companies:
+  # ---------------------------------------------------------------------------------------------- fetched
+  EQNR:
+    status: fetch
+    parser: equinor
+    format: html
+    url: https://www.equinor.com/investors/consensus
+    source: "Equinor Investor Relations (snitt etter at høyeste og laveste innspill er tatt ut)"
+    cadence: quarterly, before each results release
+    page_date: "3rd quarter 2026 – Collected October 2026, 21 analysts"
+    currency: USD
+    terms: "vilkårene: ingen kopiering eller videreformidling uten skriftlig samtykke; utdrag kan lagres til personlig, ikke-kommersiell bruk"
+    robots: allowed (only /search and some query strings are disallowed)
+    keys:
+      "Adjusted operating income before tax": ebit_adj
+      "Adjusted operating income FY": ebit_adj
+      "Adjusted operating income after tax": net_income_adj
+      "Adjusted EPS": eps_adj
+  AKRBP:
+    status: fetch
+    parser: akerbp
+    format: html
+    url: https://akerbp.com/en/investor/analyst/
+    source: "Aker BP Investor Relations (snitt av estimatene)"
+    cadence: quarterly, updated after each report
+    page_date: "Updated 6 December 2026. Average of estimates."
+    currency: USD
+    terms: "ingen vilkår funnet (ingen vilkårsside lenket)"
+    robots: allowed
+  VAR:
+    status: fetch
+    parser: varenergi
+    format: html
+    url: https://varenergi.no/en/investor/the-stock/
+    source: "Vår Energi Investor Relations (snitt etter at høyeste og laveste innspill er tatt ut)"
+    cadence: quarterly, before each results release
+    page_date: "Last update: 15.10.2026"
+    currency: USD
+    terms: "ingen vilkår funnet (bare personvern og informasjonskapsler)"
+    robots: allowed (a second group disallows *.pdf)
+  SATS:
+    status: fetch
+    parser: modular_finance
+    format: html
+    url: https://satsgroup.com/share-information/analyst-coverage-and-consensus/
+    source: "Modular Finance på vegne av SATS (løpende: hver analytikers siste estimat)"
+    cadence: rolling
+    page_date: "Last updated estimate: November 19, 2026; 7 contributors"
+    currency: NOK
+    unit: MNOK
+    mfn: sats
+    terms: "ingen vilkår funnet"
+    robots: allowed (only /wp-admin/, /wp-content/uploads/, /files/ and the IPO documents are disallowed)
+    keys:
+      "Members": members_k
+  BWLPG:
+    status: fetch
+    parser: modular_finance
+    format: html
+    url: https://www.bwlpg.com/investor/analyst-coverage-and-consensus/
+    source: "BW LPG Investor Relations med Modular Finance (snitt av innspillene)"
+    cadence: rolling
+    page_date: "Last updated estimate: November 25, 2026; 8 contributors"
+    currency: USD
+    terms: "ingen vilkår funnet (bare personvern og informasjonskapsler)"
+    robots: allowed for general agents (Crawl-delay 10 for some named bots; the fetcher waits 10 s here)
+    pause: 10
+    keys:
+      "Total net income from shipping and PS": revenue
+      "Profit attributable to equity holders": net_income
+      "Profit after tax": null
+  TEL:
+    status: fetch
+    parser: telenor
+    format: html
+    url: https://www.telenor.com/investors/reports-and-information/analyst-coverage-and-consensus/consensus-estimates/
+    source: "Telenor Investor Relations (kvartal: snitt; år: median)"
+    cadence: quarterly
+    page_date: "Telenor consensus POST Q3 2026 – As of November 2026"
+    currency: NOK
+    terms: "vilkårene: innholdet kan kopieres bare til personlig, ikke-kommersiell bruk"
+    robots: no robots.txt (404)
+    keys:
+      "Equity holders of Telenor ASA": net_income
+      "EBITDA \\(reported\\)": ebitda
+  AUTO:
+    status: fetch
+    parser: autostore
+    format: html
+    url: https://www.autostoresystem.com/investors/share-information
+    source: "AutoStore Investor Relations (snitt)"
+    cadence: quarterly
+    page_date: "Updated as of Monday, November 2, 2026"
+    currency: USD
+    terms: "ingen vilkår funnet (/legal svarer 404)"
+    robots: allowed
+  DNB:
+    status: fetch
+    parser: dnb
+    format: xlsx
+    url: https://ir.dnb.no/share/consensus
+    link: 'dnb_consensus_\d{8}\.xlsx'
+    source: "DNB Investor Relations (snitt, lav, høy og antall estimater per linje)"
+    cadence: quarterly, after each report
+    page_date: "DNB consensus post Q3 2026 (file dnb_consensus_20261104.xlsx)"
+    currency: NOK
+    terms: "vilkårene: uautorisert bruk av innholdet er ikke tillatt, gjenbruk skal oppgi DNB som kilde (her bare privat lesing)"
+    robots: allowed (only /core/, /profiles/, /admin/, /search/ and /user/ are disallowed)
+    keys:
+      "Total income": revenue
+      "Pre-tax operating profit$": pretax
+      "Profit attributable to shareholders": net_income
+      "Profit for the period": null
+  GJF:
+    status: fetch
+    edition_from_link: true
+    parser: gjensidige
+    format: xlsx
+    url: https://www.gjensidige.com/investor-relations/consensus
+    link: '\.xlsx$'
+    source: "Gjensidige Investor Relations (snitt)"
+    cadence: twice a quarter (before the report, and for the next quarter after it)
+    page_date: "Consensus estimates Q4 2026 (collected in November 2026; next update 20 January 2027)"
+    currency: NOK
+    terms: "vilkårene: bruk bare til personlige og ikke-kommersielle formål"
+    robots: allowed (empty Disallow)
+    keys:
+      "Insurance revenue from general insurance": revenue
+      "Profit or loss before tax expense": pretax
+      "Profit/\\(loss\\) from continued operations": net_income
+      "Dividend pr share": dps
+  TOM:
+    status: fetch
+    edition_from_link: true
+    parser: tomra
+    format: xlsx
+    url: https://www.tomra.com/investor-relations/reports/consensus-estimates
+    source: "TOMRA Investor Relations (snitt, median, maks, min og antall bidragsytere)"
+    cadence: before and after each report
+    page_date: "2026 Q3 Consensus - post results (2026-11-06)"
+    currency: EUR
+    terms: "ingen vilkår funnet (den juridiske merknaden gjelder bare opphavsrett)"
+    robots: allowed (media.tomra.com has no robots.txt)
+    keys:
+      "EBITA, adj\\.$": ebita_adj
+      "EBITA$": ebita
+      "Earnings per share \\(EPS\\), adj": eps_adj
+  SCATC:
+    status: fetch
+    edition_from_link: true
+    parser: scatec
+    format: xlsx
+    url: https://www.scatec.com/en/investors/analyst-center/
+    link: '(?i)consensus.*\.xlsx$'
+    source: "Modular Finance på vegne av Scatec (snitt, median, min, maks og bidragsytere per linje)"
+    cadence: quarterly, before each report
+    page_date: "Q3’26 consensus in Excel (Consensus-pre-Q326.xlsx, October 2026)"
+    currency: NOK
+    unit: MNOK
+    mfn: scatec
+    terms: "ingen vilkår funnet (bare personvern og informasjonskapsler)"
+    robots: allowed (/wp-content/uploads/ is not disallowed)
+    note: the HTML tables on the page are filled in by JavaScript; the Excel file is the machine-readable copy
+  YAR:
+    status: fetch
+    edition_from_link: true
+    parser: yara
+    format: pdf
+    url: https://www.yara.com/investor-relations/reports-presentations/
+    link: '(?i)consensus estimates - \d{1,2} \w+ \d{4}'
+    source: "Yara Investor Relations (snitt, median, høy, lav og antall estimater)"
+    cadence: about twice a quarter
+    page_date: "Consensus Estimates - 5 November 2026 (Consensus estimates 4Q 26)"
+    currency: USD
+    terms: "vilkårene: nettstedet kan ikke brukes kommersielt uten skriftlig samtykke (her privat bruk)"
+    robots: allowed (/siteassets/ and /investor-relations/ are not disallowed)
+    keys:
+      "Revenue and other income": revenue
+      "Operating income": ebit
+      "Income/\\(loss\\) before tax": pretax
+      "EPS ex\\.": eps_adj
+      "DPS NOK": dps
+      "DPS USD": dps_usd
+
+  # ---------------------------------------------------------------------------------------------- listed, not fetched
+  STB:
+    status: listed
+    format: pdf
+    url: https://www.storebrand.no/en/investor-relations/share
+    source: "Storebrand Investor Relations"
+    page_date: "Analyst Consensus Q3 2026 (PDF, before the Q3 report)"
+    terms: "ingen vilkår funnet"
+    why: "tabellene i PDF-en har ikke noe tekstlag repoets PDF-leser (pypdf) kan lese, og nyeste utgave er den før Q3"
+  TGS:
+    status: listed
+    format: pdf
+    url: https://www.tgs.com/investor-center/shareholder-information/analyst-consensus-estimates
+    source: "TGS Investor Relations (snitt, median, høy og lav på hver sin side)"
+    page_date: "After Q3 2026 earnings release – collected 22 to 26 October 2026"
+    terms: "vilkårene: dokumentene er til informasjon og intern bruk og skal ikke kopieres eller legges på en nettverkstilkoblet datamaskin (network computer)"
+    why: "vilkårene forbyr å kopiere dokumentene til en datamaskin, og lysarkene krever posisjonsbasert PDF-lesing"
+  NAS:
+    status: listed
+    format: pdf
+    url: https://www.norwegian.com/en/about/company/investor-relations/
+    source: "Norwegian Investor Relations (NOK millioner, segmentene Norwegian og Widerøe)"
+    page_date: "nas-q3-2026---analyst-consensus.pdf (Last-Modified 20 October 2026)"
+    terms: "ikke lest: IR-sidene svarer med en robotsjekk"
+    why: "IR-siden svarer automatiske forespørsler med en robotsjekk («Are you human?»); den omgås ikke, og vilkårene kunne ikke leses"
+  OKEA:
+    status: listed
+    format: js-widget
+    url: https://okea.no/investor/analytical-information/
+    source: "Modular Finance-widget"
+    why: "tabellen fylles inn med JavaScript fra widget.datablocks.se, der robots.txt svarte 502 (regnes som «alt stengt», RFC 9309)"
+  BWE:
+    status: listed
+    format: js-widget
+    url: https://www.bwenergy.no/en/investor/share-and-analytical-info
+    source: "Modular Finance-widget"
+    terms: "vilkårene: utdrag kan skrives ut eller lastes ned bare til personlig, ikke-kommersiell bruk"
+    why: "tabellen fylles inn med JavaScript fra widget.datablocks.se, der robots.txt svarte 502 (regnes som «alt stengt»)"
+  GSF:
+    status: listed
+    format: js-widget
+    url: https://investor.griegseafood.com/share-&-bond
+    source: "Modular Finance-widget"
+    why: "tabellen fylles inn med JavaScript fra widget.datablocks.se, der robots.txt svarte 502 (regnes som «alt stengt»)"
+  MPCC:
+    status: listed
+    format: js-widget
+    url: https://www.mpc-container.com/investors/the-share/analyst-coverage/
+    source: "Modular Finance-widget"
+    why: "tabellen fylles inn med JavaScript fra widget.datablocks.se, der robots.txt svarte 502 (regnes som «alt stengt»)"
+  DOFG:
+    status: listed
+    format: image
+    url: https://www.dof.com/shareholder-information/analyst-coverage
+    source: "Modular Finance på vegne av DOF (samlet 9. november 2026 før Q3-rapporten, 7 analytikere)"
+    page_date: "9 November 2026, 7 analysts"
+    why: "tabellen er et bilde (JPG); å lese den krever tekstgjenkjenning (OCR), som ikke er pålitelig nok for tall"
+  NHY:
+    status: listed
+    format: image
+    url: https://www.hydro.com/en/global/investors/analytical-information/consensus-estimates/
+    source: "Hydro Investor Relations"
+    page_date: "Pre Q3 2026, as of October 14, 2026 (14 analysts)"
+    terms: "vilkårene: bare personlig, ikke-kommersiell bruk"
+    why: "tabellen er et bilde (PNG) med formateringsfeil; å lese den krever tekstgjenkjenning (OCR)"
+  BAKKA:
+    status: listed
+    format: iframe
+    url: https://www.bakkafrost.com/en/investor/analyst-coverage/consensus-estimates
+    source: "Euroland (median, 10 bidragsytere)"
+    why: "tabellen ligger i en Euroland-ramme (tools.euroland.com/investortools/ee/), og robots.txt der stenger stien"
+  SUBC:
+    status: listed
+    format: html
+    url: https://www.subsea7.com/en/investors/shareholder-centre/analyst-information.html
+    source: "et meglerhus på vegne av Subsea 7 (etter søkeresultater; ikke bekreftet)"
+    why: "nettstedet svarer automatiske forespørsler med en Akamai-sperre og en JavaScript-sjekk, også på robots.txt; den omgås ikke"
+  PROT:
+    status: listed
+    format: xlsx
+    url: https://investor.protectorforsikring.no/theshare
+    source: "Protector Investor Relations"
+    page_date: "2025 Q3 Consensus Estimates"
+    why: "nyeste utgave er Q3 2025: en konsensus som er over et år gammel ville blitt vist som om den var ny"
+  HEX:
+    status: listed
+    format: pdf
+    url: https://hexagongroup.com/investors/the-share/consensus-estimates
+    why: "bare et arkiv; de nyeste filene (før Q2 2025) svarer 404"
+  NEL:
+    status: listed
+    format: html
+    url: https://nelhydrogen.com/consensus/
+    why: "Nel sluttet å samle inn og publisere konsensus etter Q1 2026 (står på siden)"
+  DNO:
+    status: listed
+    format: unknown
+    url: https://www.dno.no/
+    why: "uklart – nettstedet sperrer automatiske forespørsler (Cloudflare), også robots.txt; et nettsøk fant ingen konsensusside"
+  ATEA:
+    status: listed
+    format: unknown
+    url: https://www.atea.com/
+    why: "uklart – nettstedet sperrer automatiske forespørsler («Threat Protection»), også robots.txt; et nettsøk fant ingen konsensusside"
+  NOD:
+    status: listed
+    format: unknown
+    url: https://www.nordicsemi.com/Investor-Relations/Analyst-Coverage
+    why: "uklart, trolig ingen – nettstedet svarer med en JavaScript-sjekk; søk viser bare en analytikerliste"
+  SNI:
+    status: listed
+    format: unknown
+    url: https://www.stolt-nielsen.com/investors/
+    why: "uklart – nettstedet svarer med en JavaScript-sjekk (Cloudflare), også robots.txt; søk fant ingen konsensus på selskapets egne sider"
+
+  # ---------------------------------------------------------------------------------------------- none on the company's site
+  PEN: {status: none, checked: "research-coverage (analyst list), share-details, page sitemap"}
+  AKSO: {status: none, checked: "investors, share-information (analyst list), share-performance, sitemap"}
+  ODL: {status: none, checked: "investor, analyst-coverage (list only), share-information, sitemap"}
+  BORR: {status: none, checked: "investor-relations (analyst list, Euroland tools), stock-information, sitemap"}
+  SOFF: {status: none, checked: "solstadoffshoreasa, offshore-financials, sitemap"}
+  BWO: {status: none, checked: "financials (analyst list), data, sitemap"}
+  ARCH: {status: none, checked: "investor-relations, shareholder-information, analysts-covering-archer (list only), sitemap"}
+  FRO: {status: none, checked: "research-coverage (13 analysts listed), page and attachment sitemaps"}
+  HAFNI: {status: none, checked: "investor.hafnia.com analyst-coverage and the IR navigation"}
+  OET: {status: none, checked: "investors/analyst-coverage (list only), sitemap"}
+  ODF: {status: none, checked: "investors/shares (broker list), 1 473-URL sitemap"}
+  WAWI: {status: none, checked: "who-we-are/investors, 12 sitemap sections"}
+  HAUTO: {status: none, checked: "share-information/analyst-coverage (list only)"}
+  WWI: {status: none, checked: "investors/analysts (two analysts, no consensus)"}
+  MOWI: {status: none, checked: "share-and-bond/analyst-coverage (list only), investor pages, page sitemap"}
+  SALM: {status: none, checked: "share-bond/analyst-coverage (list only), page and document sitemaps"}
+  LSG: {status: none, checked: "investor/stock/analytikere (list only), sitemap"}
+  AUSS: {status: none, checked: "investor/share/analyst-coverage (contact table only)"}
+  MING: {status: none, checked: "sparebank1.no investor pages, analyst coverage, equity certificates"}
+  NONG: {status: none, checked: "sparebank1.no investor pages, analyst coverage, equity certificates"}
+  SB1NO: {status: none, checked: "sparebank1.no investor pages, analyst coverage, equity certificates"}
+  KIT: {status: none, checked: "investors (analyst list only)"}
+  ELK: {status: none, checked: "investor, debt-and-share-information, analyst-information (list only), reports"}
+  BRG: {status: none, checked: "investors, equity-info, analyst coverage link"}
+  KOG: {status: none, checked: "investor-relations, analysts (contacts only), shares"}
+  VEI: {status: none, checked: "investor-relations, analysts (list only), the-veidekke-share"}
+  AFG: {status: none, checked: "investor, the-share#analysts (list only)"}
+  ORK: {status: none, checked: "investors/orkla-share/analysts (broker list only), IR navigation"}
+  EPR: {status: none, checked: "investor.europris.no analyst coverage; no «consensus» anywhere"}
+  KID: {status: none, checked: "investor.kid.no about-the-share/analysts (broker table only)"}
+  OUTLT: {status: none, checked: "outletgroup.com share information (listed September 2026)"}
+  ENTRA: {status: none, checked: "investor-relations/share-and-analyst-information (contacts and Euroland tools)"}
+  BOUV: {status: none, checked: "bouvet.no/investor (one page, no analyst section)"}
+  AKER: {status: none, checked: "investors/the-aker-share/analysts (list only)"}
+  BONHR: {status: none, checked: "bonheur.no/investors navigation and share information"}

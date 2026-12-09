@@ -444,8 +444,12 @@ def valuation_panel(code: str, ctx: dict) -> str:
         cons = (f'<p>Analytikerkonsensus (manuell): <b>{nv(ctxt, csrc)}</b> '
                 f'<span class="src">kilde {E(str(v.get("consensus_source") or ""))}, logget {dato(v.get("date"))} – merket manuell</span></p>')
     else:
-        cons = '<p class="empty">Analytikerkonsensus: ikke tilgjengelig gratis (Finwire, Pinpoint). Et konsensusmål kan logges manuelt med kilde og dato i vurderingsskjemaet og vises da her, merket manuell.</p>'
+        cons = ('<p class="src">Et konsensusmål kan logges manuelt med kilde og dato i vurderingsskjemaet og vises da her, merket manuell. '
+                'Analytikernes estimater står under (selskapets egen konsensus, ellers Yahoo).</p>')
     parts = [f'<div class="card">{cone}<div class="src">{note}</div>{cons}</div>']
+    from osloquant.dashboard import consensus as cs
+
+    parts.append(rd.block("konsensus", cs.card_html, code))
     if c:
         parts.append('<h2>Hva prisen krever (modellen)</h2>' + rd.case_rdcf_card(c, ctx.get("rdcf")))
     else:

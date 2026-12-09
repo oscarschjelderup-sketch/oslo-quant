@@ -841,7 +841,9 @@ def report_block(code: str, rep: dict | None) -> str:
     kill_t = ('<h3 style="margin-top:14px">Kill-kriterier</h3><table class="odds"><thead><tr><th>Kriterium</th><th>Status</th><th>Nå</th><th>Forrige rapport</th>'
               '<th>Grense</th></tr></thead><tbody>' + "".join(krow) + '</tbody></table>')
     cinfo = s.get("consensus")
-    csrc = (f'Konsensus: {E(cinfo["source"])}, {cinfo.get("contributors") or "?"} analytikere, publisert {stempel(cinfo.get("published")) if "T" in str(cinfo.get("published")) else dato(cinfo.get("published"))} '
+    pub = cinfo.get("published") if cinfo else None
+    pub_txt = ((stempel(pub) if "T" in str(pub) else dato(pub)) if pub else E(str(cinfo.get("published_text") or "uten dato"))) if cinfo else ""
+    csrc = (f'Konsensus: {E(cinfo["source"])}, {cinfo.get("contributors") or "?"} analytikere, publisert {pub_txt} '
             f'(<a href="{E(cinfo["url"])}" target="_blank" rel="noopener">kilde</a>).' if cinfo else 'Ingen offentlig konsensus funnet for dette kvartalet.')
     foot = (f'<div class="src">Tallene er lest fra rapportens tabeller (side oppgitt; ✓ = stemmer med endringen rapporten selv skriver). LTM = siste hele år + hittil i år − samme periode i fjor. '
             f'{csrc} Casen: {E(case.get("_file", "–"))} (Equity Research Toolkit, privat), verdier for {s["year"]} er casens egne estimater (EST). '
@@ -1478,7 +1480,20 @@ def screen_page(rs: list[dict], cand: dict, cnt: dict, today) -> str:
             return "–"
         return pct(r["required"], 1, r["measure"] != "ROE") + (" ROE" if r["measure"] == "ROE" else " /år")
 
+    def cons(r):
+        g = r.get("consensus")
+        if not g:
+            return ""
+        who = "selskapets konsensus" if g["which"] == "company" else "Yahoo"
+        n = f', {g["n"]} {"analytiker" if g["n"] == 1 else "analytikere"}' if g.get("n") else ""
+        odd = " – uvanlig stor endring, kontroller kilden på aksjesiden" if abs(g["g"]) > 0.5 else ""
+        return (f'<div class="src" title="{E(g["source"])}">konsensus omsetning {g["to"]} mot {g["from"]}: {pct(g["g"])} '
+                f'({E(who)}{E(n)}){odd}</div>')
+
     def hist(r):
+        return hist0(r) + cons(r)
+
+    def hist0(r):
         h = r["history"]
         if r.get("ref") == "long_run":
             seen = f'omsetning {pct(h.get("rev_cagr"))} /år {h.get("from")}–{h.get("to")}' if h.get("rev_cagr") is not None else "ingen historikk"
@@ -1533,7 +1548,9 @@ def screen_page(rs: list[dict], cand: dict, cnt: dict, today) -> str:
     caveat = ('<div class="card"><div class="src"><b>Ikke testet mot avkastning.</b> Lageret har regnskapene slik de ser ut i dag, ikke slik de så ut på hver dato, '
               'så en historisk test av denne skjermen ville sett fremtiden. Kravet gjelder for alltid; historikken er noen få år – sammenligningen sier hvor de spriker, '
               'ikke hvem som har rett. Kurs: Yahoo via lageret (daglig sluttkurs, forsinket). Regnskap: Yahoo års- og kvartalstall via lageret. '
-              'Bygget med <code>oq case build --all</code>; se datoen på hver aksjeside.</div></div>')
+              'Bygget med <code>oq case build --all</code>; se datoen på hver aksjeside. '
+              'Konsensuslinjen under historikken er analytikernes omsetning neste år mot i år: selskapets egen konsensus der den finnes, ellers Yahoo (D79); '
+              'kilde, dato og antall analytikere står på aksjesiden.</div></div>')
     return page("Prisen krever", "/screen", (
         '<h1>Hva prisen krever</h1><div class="sub">Hele universet: veksten kursen betaler for, mot det selskapet har levert, med kvaliteten på tallene ved siden av.</div>'
         + intro + cands + '<h2>Alle selskaper, per sektorgruppe</h2><div class="card">'
