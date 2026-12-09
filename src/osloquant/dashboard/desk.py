@@ -381,9 +381,14 @@ class Inputs:
             expected -= pd.Timedelta(days=1)
         stale = self.snap.asof.normalize() < expected
         C = self.snap.panel["close"]
-        missing = int(C.iloc[-1].isna().sum()) if len(C) else 0
+        gone = [c for c in C.columns[C.iloc[-1].isna()]] if len(C) else []
+        from osloquant.dashboard import sources as src_
+
+        off = src_.not_listed_on(gone, C.index[-1]) if gone else []        # D77: not listed in Oslo that day is not a missing price
+        missing = len(gone) - len(off)
         out.append({"what": "kurser (lageret, Yahoo, forsinket)", "asof": self.session, "ok": not stale,
-                    "note": ("eldre enn siste virkedag – kjør oq record" if stale else "") + (f"; {missing} aksjer uten sluttkurs på {self.session}" if missing else "")})
+                    "note": ("eldre enn siste virkedag – kjør oq record" if stale else "") + (f"; {missing} aksjer uten sluttkurs på {self.session}" if missing else "")
+                    + (f"; {len(off)} ikke notert i Oslo ifølge ESMA FIRDS ({', '.join(off)})" if off else "")})
         try:        # the dashboard's one list of sources (D60): the desk says the same as the front page and data health
             from osloquant.dashboard import sources as src
 
