@@ -58,11 +58,18 @@ def _snapshot_cached(stamp: str) -> Snapshot:
 
 def snapshot() -> Snapshot:
     """The store's prices, cached until the store has a newer bar (the cache key is the newest bar's date)."""
+    # the price file's size and time say whether the store changed; the database query (55 ms) runs only then (D76)
+    from osloquant import judgements as jg
     from osloquant.contract.api import get_coverage
+    from osloquant.dashboard import speed
     from osloquant.domain import Stock1dAdjKdata
 
-    last = get_coverage(Stock1dAdjKdata)["last"]
-    return _snapshot_cached(str(last))
+    db = jg.home() / "data" / "yahoo_stock_1d_adj_kdata.db"
+    stamp = speed._stat(db)
+    if stamp == (0, 0):
+        return _snapshot_cached(str(get_coverage(Stock1dAdjKdata)["last"]))
+    last = speed.memo("snapshot.last", stamp, lambda: str(get_coverage(Stock1dAdjKdata)["last"]))
+    return _snapshot_cached(last)
 
 
 def _since(c: pd.Series, back: pd.Timestamp) -> float | None:

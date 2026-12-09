@@ -17,7 +17,7 @@ from pathlib import Path
 
 from osloquant import judgements as jg
 
-FEEDS = ("announcements", "rates", "fx", "salmon", "brent", "news", "shorts", "insiders", "calendar", "macro")
+FEEDS = ("announcements", "rates", "fx", "salmon", "brent", "news", "shorts", "insiders", "calendar", "macro", "listings")
 UA = "oslo-quant private dashboard (personal, non-commercial)"
 
 
@@ -154,6 +154,7 @@ def refresh(codes: list[str] | None = None) -> dict[str, str]:
     """Fetch every feed into the cache; returns feed -> 'ok' or the error. A failed feed keeps its old cache."""
     from osloquant.dashboard import calendar as cal
     from osloquant.dashboard import insiders as ins
+    from osloquant.dashboard import listings as ls
     from osloquant.dashboard import sources as src
 
     out = {}
@@ -161,7 +162,11 @@ def refresh(codes: list[str] | None = None) -> dict[str, str]:
     for name, fn in (("announcements", lambda: fetch_announcements(codes or [])), ("rates", fetch_rates), ("fx", fetch_fx),
                      ("salmon", fetch_salmon), ("brent", fetch_brent), ("news", fetch_news), ("shorts", ins.fetch_shorts),
                      ("insiders", lambda: ins.fetch(codes or [], start_year=year, log=lambda s: None)),
-                     ("calendar", lambda: cal.fetch_financial_calendars(followed_codes())), ("macro", fetch_macro)):
+                     ("calendar", lambda: cal.fetch_financial_calendars(followed_codes())), ("macro", fetch_macro),
+                     ("listings", lambda: ls.fetch_feed())):
+        if name == "listings" and ls.fresh():           # D77: the register is asked at most once a week
+            out[name] = "fersk (hentet siste uke)"
+            continue
         try:
             write(name, src.timed(src.FEED_KEY.get(name, name), fn))
             out[name] = "ok"

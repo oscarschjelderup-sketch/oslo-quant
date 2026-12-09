@@ -65,9 +65,28 @@
   // ------------------------------------------------------------------------------------------ state
   var S = {
     type: 'area', period: D.default, log: false, cmp: { osebx: false, sector: false }, sma: { 50: false, 200: false },
-    ev: { rapport: true, utbytte: true, innside: false, vurdering: true, melding: true }, base: 0, color: UP, ret: null, i0: 0, i1: n - 1
+    ev: { rapport: true, utbytte: true, innside: false, vurdering: true, melding: true }, base: 0, color: UP, ret: null, i0: 0, i1: n - 1,
+    subst: !!D.subst
   };
   var index = {}; D.t.forEach(function (t, i) { index[t] = i; });
+  // D77: sessions the stock was not listed in Oslo (ESMA FIRDS) get room on the time scale as empty points, shaded, so
+  // the gap is seen instead of skipped. T is the time scale; L maps a payload index to its logical index, R back (-1 = gap).
+  var BANDS = D.bands || [], gapDay = {};
+  BANDS.forEach(function (b) { b.t.forEach(function (t) { if (index[t] == null) gapDay[t] = b; }); });
+  var T = D.t.concat(Object.keys(gapDay)).sort();
+  var L = new Array(n), R = [];
+  T.forEach(function (t, l) { var i = index[t]; R.push(i == null ? -1 : i); if (i != null) L[i] = l; });
+  var SUB = {}; if (D.subst) D.subst.t.forEach(function (t, k) { SUB[t] = D.subst.v[k]; });
+  function dAt(l, up) {                      // the payload index at or after (up) / at or before a logical index
+    l = Math.max(0, Math.min(T.length - 1, l));
+    while (l >= 0 && l < T.length && R[l] < 0) l += up ? 1 : -1;
+    return l < 0 ? 0 : l >= T.length ? n - 1 : R[l];
+  }
+  function gapBefore(i) {                    // the band between session i-1 and session i, if any
+    if (!i) return null;
+    for (var l = L[i - 1] + 1; l < L[i]; l++) if (R[l] < 0) return gapDay[T[l]];
+    return null;
+  }
   var byDay = {}; (D.events || []).forEach(function (e) { (byDay[e.t] = byDay[e.t] || []).push(e); });
   function sma(len) {
     var out = new Array(n), sum = 0;
@@ -104,7 +123,13 @@
     var v = D.v[i]; if (v == null) return { time: t };
     return { time: t, value: v, color: i && D.c[i] < D.c[i - 1] ? 'rgba(179,38,30,0.28)' : 'rgba(11,122,75,0.26)' };
   }));
-  var main = null, markers = null, plines = [], smaS = {}, cmpS = {};
+  var main = null, markers = null, plines = [], smaS = {}, cmpS = {}, substS = null, bandS = null;
+  if (BANDS.length) {                        // a full-height grey column per session without an Oslo listing, on its own hidden scale
+    bandS = chart.addSeries(LC.HistogramSeries, { priceScaleId: 'band', color: 'rgba(138,150,160,0.22)', base: 0, lastValueVisible: false,
+      priceLineVisible: false, autoscaleInfoProvider: function () { return { priceRange: { minValue: 0, maxValue: 1 } }; } }, 0);
+    chart.priceScale('band', 0).applyOptions({ scaleMargins: { top: 0, bottom: 0 }, visible: false });
+    bandS.setData(T.map(function (t) { return gapDay[t] ? { time: t, value: 1 } : { time: t }; }));
+  }
 
   function autoscale(original) {           // keep the target and kill lines on screen in price mode
     var r = original();
@@ -127,10 +152,17 @@
     if (S.type === 'candles') {
       main = chart.addSeries(LC.CandlestickSeries, Object.assign({ upColor: UP, downColor: DOWN, borderUpColor: UP, borderDownColor: DOWN,
         wickUpColor: UP, wickDownColor: DOWN }, common), 0);
-      main.setData(D.t.map(function (t, i) { return { time: t, open: tf(D.o[i]), high: tf(D.h[i]), low: tf(D.l[i]), close: tf(D.c[i]) }; }));
+      main.setData(T.map(function (t, l) { var i = R[l]; return i < 0 ? { time: t } : { time: t, open: tf(D.o[i]), high: tf(D.h[i]), low: tf(D.l[i]), close: tf(D.c[i]) }; }));
     } else {
       main = chart.addSeries(LC.AreaSeries, Object.assign({ lineWidth: 2, lineColor: S.color, topColor: fill(S.color, 0.16), bottomColor: fill(S.color, 0.01) }, common), 0);
-      main.setData(D.t.map(function (t, i) { return { time: t, value: tf(D.c[i]) }; }));
+      // the line does not run across a stretch without an Oslo listing: the segment from the last session before it is
+      // transparent (the library joins points across empty ones)
+      main.setData(T.map(function (t, l) {
+        var i = R[l]; if (i < 0) return { time: t };
+        var p = { time: t, value: tf(D.c[i]) };
+        if (i + 1 < n && gapBefore(i + 1)) { p.lineColor = 'rgba(0,0,0,0)'; p.topColor = 'rgba(0,0,0,0)'; p.bottomColor = 'rgba(0,0,0,0)'; }
+        return p;
+      }));
     }
     if (old) chart.removeSeries(old);
     plines = [];
@@ -184,6 +216,15 @@
       }
     });
   }
+  function drawSubst() {                    // the labelled substitute in the gap (chart only; never an Oslo price)
+    if (!D.subst) return;
+    if (S.subst && !substS) {
+      substS = chart.addSeries(LC.LineSeries, { color: '#6b7781', lineWidth: 2, lineStyle: LC.LineStyle.Dashed, priceLineVisible: false,
+        lastValueVisible: false, crosshairMarkerVisible: false, priceFormat: AXIS }, 0);
+    }
+    if (!S.subst && substS) { chart.removeSeries(substS); substS = null; }
+    if (substS) substS.setData(T.map(function (t) { var v = SUB[t]; return v == null ? { time: t } : { time: t, value: tf(v) }; }));
+  }
   function baseFor(i0) {                    // the first session from i0 where the stock and every active comparison have a value
     for (var i = i0; i < n; i++) {
       var ok = true;
@@ -194,14 +235,14 @@
   }
   function redraw() {
     if (comparing()) S.base = baseFor(S.i0);
-    buildMain(); drawSma(); drawCmp();
+    buildMain(); drawSma(); drawCmp(); drawSubst();
     chart.priceScale('right').applyOptions({ mode: S.log && !comparing() ? LC.PriceScaleMode.Logarithmic : LC.PriceScaleMode.Normal });
   }
 
   // ------------------------------------------------------------------------------------------ range, colour, return
   var head = document.querySelector('.pc-ret');
   function show(i0, i1) {
-    chart.timeScale().setVisibleLogicalRange({ from: i0 - 0.5, to: i1 + 0.5 });
+    chart.timeScale().setVisibleLogicalRange({ from: L[i0] - 0.5, to: L[i1] + 0.5 });
     paint(i0, i1);
   }
   function paint(i0, i1) {
@@ -236,7 +277,7 @@
   box.addEventListener('pointermove', function (e) { if (e.buttons) touched = Date.now(); }, { passive: true });
   chart.timeScale().subscribeVisibleLogicalRangeChange(function (r) {
     if (!r || Date.now() - touched > 1500) return;
-    var i0 = Math.max(0, Math.ceil(r.from - 1e-6)), i1 = Math.min(n - 1, Math.floor(r.to + 1e-6));
+    var i0 = dAt(Math.ceil(r.from - 1e-6), true), i1 = dAt(Math.floor(r.to + 1e-6), false);
     if (i1 <= i0 || (i0 === S.i0 && i1 === S.i1)) return;
     S.period = null;
     document.querySelectorAll('button.per[data-p]').forEach(function (b) { b.classList.remove('on'); });
@@ -259,23 +300,30 @@
   chart.subscribeCrosshairMove(function (param) {
     if (!tip) return;
     if (!param.point || param.logical == null || param.point.x < 0 || param.point.y < 0) { tip.hidden = true; return; }
-    var i = Math.round(param.logical);
-    if (i < 0 || i >= n) { tip.hidden = true; return; }
-    var rows = ['<div class="d">' + esc(dato(D.t[i], true)) + '</div>'];
-    var ch = i ? D.c[i] / D.c[i - 1] - 1 : null;
-    rows.push('<div><span>Sluttkurs</span><b>' + price(D.c[i]) + '</b></div>');
-    if (ch != null) rows.push('<div><span>Endring</span><b class="' + (ch >= 0 ? 'up' : 'down') + '">' + pct(ch) + '</b></div>');
-    if (S.type === 'candles') rows.push('<div><span>Åpning · høy · lav</span><b>' + price(D.o[i]) + ' · ' + price(D.h[i]) + ' · ' + price(D.l[i]) + '</b></div>');
-    if (D.v[i] != null) rows.push('<div><span>Volum</span><b>' + NF.p0.format(D.v[i]) + '</b></div>');
-    [50, 200].forEach(function (len) { if (S.sma[len] && SMA[len][i] != null) rows.push('<div><span>SMA ' + len + '</span><b>' + price(SMA[len][i]) + '</b></div>'); });
-    if (comparing()) {
-      rows.push('<div><span>' + esc(D.code) + ' siden ' + esc(dato(D.t[S.base])) + '</span><b>' + pct(D.c[i] / D.c[S.base] - 1) + '</b></div>');
-      Object.keys(S.cmp).forEach(function (k) {
-        var c = D.cmp[k]; if (!S.cmp[k] || !c || c.v[i] == null || c.v[S.base] == null) return;
-        rows.push('<div><span>' + esc(c.short) + '</span><b>' + pct(c.v[i] / c.v[S.base] - 1) + '</b></div>');
-      });
+    var l = Math.round(param.logical);
+    if (l < 0 || l >= T.length) { tip.hidden = true; return; }
+    var i = R[l], rows;
+    if (i < 0) {                             // a session without an Oslo listing
+      var b = gapDay[T[l]];
+      rows = ['<div class="d">' + esc(dato(T[l], true)) + '</div>', '<div class="ev gap">' + esc(b.txt) + '<small>' + esc(b.src) + '</small></div>'];
+      if (S.subst && SUB[T[l]] != null) rows.push('<div><span>Erstatning (ikke Oslo-kurs)</span><b>' + price(SUB[T[l]]) + '</b></div><div class="ev gap"><small>' + esc(D.subst.label) + '</small></div>');
+    } else {
+      rows = ['<div class="d">' + esc(dato(D.t[i], true)) + '</div>'];
+      var ch = i ? D.c[i] / D.c[i - 1] - 1 : null, gb = gapBefore(i);
+      rows.push('<div><span>Sluttkurs</span><b>' + price(D.c[i]) + '</b></div>');
+      if (ch != null) rows.push('<div><span>' + (gb ? 'Endring siden ' + esc(dato(D.t[i - 1])) : 'Endring') + '</span><b class="' + (ch >= 0 ? 'up' : 'down') + '">' + pct(ch) + '</b></div>');
+      if (S.type === 'candles') rows.push('<div><span>Åpning · høy · lav</span><b>' + price(D.o[i]) + ' · ' + price(D.h[i]) + ' · ' + price(D.l[i]) + '</b></div>');
+      if (D.v[i] != null) rows.push('<div><span>Volum</span><b>' + NF.p0.format(D.v[i]) + '</b></div>');
+      [50, 200].forEach(function (len) { if (S.sma[len] && SMA[len][i] != null) rows.push('<div><span>SMA ' + len + '</span><b>' + price(SMA[len][i]) + '</b></div>'); });
+      if (comparing()) {
+        rows.push('<div><span>' + esc(D.code) + ' siden ' + esc(dato(D.t[S.base])) + '</span><b>' + pct(D.c[i] / D.c[S.base] - 1) + '</b></div>');
+        Object.keys(S.cmp).forEach(function (k) {
+          var c = D.cmp[k]; if (!S.cmp[k] || !c || c.v[i] == null || c.v[S.base] == null) return;
+          rows.push('<div><span>' + esc(c.short) + '</span><b>' + pct(c.v[i] / c.v[S.base] - 1) + '</b></div>');
+        });
+      }
+      (byDay[D.t[i]] || []).forEach(function (e) { if (S.ev[e.k]) rows.push('<div class="ev ' + e.k + '">' + esc(e.txt) + '<small>' + esc(e.src) + '</small></div>'); });
     }
-    (byDay[D.t[i]] || []).forEach(function (e) { if (S.ev[e.k]) rows.push('<div class="ev ' + e.k + '">' + esc(e.txt) + '<small>' + esc(e.src) + '</small></div>'); });
     tip.innerHTML = rows.join('');
     tip.hidden = false;
     var W = box.clientWidth, H = box.clientHeight, w = tip.offsetWidth, h = tip.offsetHeight, gap = 18;
@@ -306,6 +354,7 @@
     tools.querySelectorAll('[data-cmp]').forEach(function (b) { b.classList.toggle('on', !!S.cmp[b.dataset.cmp]); b.setAttribute('aria-pressed', !!S.cmp[b.dataset.cmp]); });
     tools.querySelectorAll('[data-sma]').forEach(function (b) { b.classList.toggle('on', !!S.sma[b.dataset.sma]); b.setAttribute('aria-pressed', !!S.sma[b.dataset.sma]); });
     tools.querySelectorAll('[data-ev]').forEach(function (b) { b.classList.toggle('on', !!S.ev[b.dataset.ev]); b.setAttribute('aria-pressed', !!S.ev[b.dataset.ev]); });
+    tools.querySelectorAll('[data-subst]').forEach(function (b) { b.classList.toggle('on', !!S.subst); b.setAttribute('aria-pressed', !!S.subst); });
   }
   function set(opt, value) {
     if (opt === 'type') { S.type = value === 'candles' ? 'candles' : 'area'; redraw(); paint(S.i0, S.i1); }
@@ -316,6 +365,7 @@
     }
     else if (opt === 'sma50' || opt === 'sma200') { S.sma[opt.slice(3)] = !!value; drawSma(); }
     else if (opt in S.ev) { S.ev[opt] = !!value; drawMarkers(); }
+    else if (opt === 'subst') { if (!D.subst) return false; S.subst = !!value; drawSubst(); }
     else return false;
     toolState();
     return true;
@@ -328,6 +378,7 @@
       else if (b.dataset.cmp) set(b.dataset.cmp, !S.cmp[b.dataset.cmp]);
       else if (b.dataset.sma) set('sma' + b.dataset.sma, !S.sma[b.dataset.sma]);
       else if (b.dataset.ev) set(b.dataset.ev, !S.ev[b.dataset.ev]);
+      else if (b.hasAttribute('data-subst')) set('subst', !S.subst);
     });
   }
 
@@ -346,6 +397,7 @@
       var r = chart.timeScale().getVisibleLogicalRange();
       return { type: S.type, period: S.period, log: S.log, cmp: Object.assign({}, S.cmp), sma: Object.assign({}, S.sma), ev: Object.assign({}, S.ev),
         markers: S.markers, lines: S.lines, color: S.color, ret: S.ret, from: D.t[S.i0], to: D.t[S.i1], base: D.t[S.base], n: n,
+        gapDays: T.length - n, bands: BANDS.length, subst: !!substS, substPoints: D.subst ? D.subst.t.length : 0,
         logical: r ? { from: r.from, to: r.to } : null, scaleMode: chart.priceScale('right').options().mode, tip: S.tip || null, width: box.clientWidth,
         panes: chart.panes().length, mainPane: main.getPane().paneIndex(), volPane: vol.getPane().paneIndex() };
     },

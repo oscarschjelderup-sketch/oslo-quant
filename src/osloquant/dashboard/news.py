@@ -130,7 +130,20 @@ def _dedupe(items: list[dict]) -> list[dict]:
 
 
 def collect(codes: set[str] | list[str], names: dict[str, str], days: int = 3, now: datetime | None = None) -> list[dict]:
-    """Announcements for ``codes`` and media headlines that name one of them, from the last ``days`` days."""
+    """Announcements for ``codes`` and media headlines that name one of them, from the last ``days`` days.
+    Kept while the two feeds and the window are unchanged (the window moves in ten-minute steps) (D76)."""
+    from osloquant.dashboard import speed
+
+    if now is not None:
+        return _collect(codes, names, days, now)
+    t = datetime.now(UTC)
+    key = (frozenset(codes), days, len(names), t.strftime("%Y-%m-%dT%H:") + str(t.minute // 10),
+           speed._stat(fd.cache_dir() / "announcements.json"), speed._stat(fd.cache_dir() / "news.json"))
+    items = speed.memo(f"news.collect.{days}.{hash(frozenset(codes))}", key, lambda: _collect(codes, names, days, None))
+    return [dict(it) for it in items]
+
+
+def _collect(codes: set[str] | list[str], names: dict[str, str], days: int = 3, now: datetime | None = None) -> list[dict]:
     codes = set(codes)
     cutoff = f"{(now or datetime.now(UTC)) - timedelta(days=days):%Y-%m-%dT%H:%M}"
     items = [dict(a) for a in (fd.read("announcements") or {}).get("items", []) if a.get("code") in codes and a.get("time", "") >= cutoff]

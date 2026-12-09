@@ -1350,6 +1350,82 @@ each stock, not in a separate window.
 - **Private cases** stay private: a report folder outside the repository (the Outlet case) can be imported by
   pointing at the folder; the files land only in the private home.
 
+## D76. Faster pages: kept until the data changes, built before the first click
+
+Asked for on 9 Dec 2026: «det går litt tregt». Measured on the real home before the change: a stock page took 0.6 s on
+the server and 1.3 s until the browser had it (0.6 s of that the browser parsing Plotly, 4.8 MB, on every page); the
+front page 0.5 s, cold 2 s.
+
+- **Where the time went.** Every click rebuilt everything: the signal indicators and channel fits for all stocks
+  (0.2–0.3 s), the news mention search over every headline (0.5 s on the front page), a database query per page for the
+  newest bar (55 ms × 4), and Plotly loaded on pages that draw no Plotly chart.
+- **Pages kept until the data changes** (`dashboard/speed.py`). A fingerprint of the private home – the price store,
+  the feeds, the research book, the judgement log, the cases and reports, the desk and the chief – plus today's date.
+  A rendered page is served again while the fingerprint is the same, for at most 30 minutes; any posted form empties
+  the cache; `?fresh=1` skips it. Not cached: the front page (a visit marks signals seen), redirects and files. The
+  front page's own state file is left out of the fingerprint, or every visit to «I dag» would empty the cache.
+- **Slow computations kept per key.** The signal scan per snapshot and odds file; the news ranking per feed files,
+  codes and a ten-minute window; the newest bar per price-file stamp.
+- **Built before the first click.** At start, and again whenever the fingerprint changes (checked every five minutes),
+  a background thread builds the overview pages and the stock page of every company in the research book, on the
+  watchlist or with a published report.
+- **Plotly only where a chart is drawn.** The library is included only when the page's body calls Plotly.
+- **Result** (same machine, real home): a page seen before 3 ms instead of 0.4–0.7 s; a warmed stock page on its first
+  click about the same; the front page 0.25 s instead of 0.5 s. The test suite switches the cache off (its fixtures
+  change data without touching files); `tests/test_fart.py` tests the cache, the memo, the warming and Plotly.
+- **On the way.** Two desk tests used the wall clock for the page's run while their fixture is dated 4 Nov 2026; on
+  9 Dec the fixture's events had passed. They now run on the fixture's day.
+
+## D77. Not listed in Oslo is not a missing price: listing periods from ESMA FIRDS
+
+The data-source review of 9 Dec 2026 (outside git) found that the «missing prices for Borr in 2025» are not a data
+hole: Borr left Oslo Børs at the end of 2024 and came back on Euronext Growth Oslo on 19 Dec 2025, then moved to Oslo
+Børs on 21 May 2026. ESMA's register FIRDS gives, per ISIN and venue, the first and last trading day, free and legally.
+(D76 is the open PR #24; D78 and D79 are taken by parallel work.)
+
+- **The universe only.** `resources/listing_isins.yaml` holds the ISINs of the 65 companies in `universe.yaml`, found
+  on 9 Dec 2026 by searching FIRDS for each name among the equity records on XOSL, XOAS and MERK and checking the
+  issuer's LEI; every entry carries its source and the day. All 65 were found, none is «ukjent». Older ISINs of the
+  same line are listed (Borr has four, DNB, KOG, TOM, FRO, HAFNI, BWLPG and ARCH two); the other share class (ODFB,
+  WWIB), temporary lines for new shares, and the old DOF ASA are left out and said so. A code with no entry would be
+  «ukjent» on the pages, never guessed. The universe is not extended.
+- **The feed `listings`** (`dashboard/listings.py`): two requests to FIRDS' search index (the ISINs, then their LEIs,
+  so a successor ISIN that starts the session after the old one ends – same LEI, same CFI, never concurrent – is found
+  without a hand edit), at most once a week from the evening refresh; a failed fetch keeps the old cache, and the run
+  log and the source list say so. Records on one venue that follow each other within five days are one period.
+- **Three kinds of stretch without prices.** «Ikke notert i Oslo»: FIRDS has no Oslo record for the days, and an
+  admission starts right after them or a listing ended right before them. «Mangler kurs»: FIRDS says listed, the store
+  has no price – still a warning. «Ukjent»: the register is silent (its records start in 2018, and a newer record for
+  the same ISIN and venue replaces the older one in the search – Borr's Oslo Børs record for 2021–2024 is gone), so
+  the gap stays a gap. Nothing is hidden on the register's silence.
+- **Where it shows.** Data health: the price table no longer counts Borr's 245 sessions (2 Jan – 18 Dec 2025) as a gap
+  or as missing closes and names them in their own column; a new card «Noteringsperioder i Oslo (ESMA FIRDS)» lists
+  ISINs, periods per venue, the non-listed stretches, the notes, and the days with prices the register no longer
+  covers. The source list has «Noteringsperioder» (weekly). The adjusted-price source, the front page's banner and the
+  desk's data line leave out a stock that was on no Oslo venue on the session, and say so, so a delisting is not a
+  missing close. A stock that left every Oslo venue is not «stale».
+- **The price chart.** The non-listed sessions get room on the time scale as empty points and a grey band; the Oslo
+  line does not run across it; the hover box says «Ikke notert i Oslo …» with the register's reason; a change across
+  the gap is labelled «Endring siden <date>». The chart had no room for such a stretch before (the scale is sessions
+  with a price).
+- **The substitute line (Borr only).** «NYSE-kurs × USD/NOK (erstatning, ikke Oslo-kurs)»: Borr's NYSE close (Yahoo)
+  times Norges Bank's USD/NOK fixing of the day, scaled by the Oslo series' own dividend factor on the first Oslo
+  session after the gap so it meets the adjusted line. Checked on 9 Dec 2026: at the edges it is within 1–4 % of the
+  Oslo closes (30 Dec 2024: Oslo 40.56, NYSE × USD/NOK 42.19; 19 Dec 2025: 39.50 against 39.68), the gap a different
+  market and time of day explain. Dashed, grey, labelled, with a button to hide it. It lives in the listings feed and
+  the chart payload only: never written to the price store, so signals, the desk, odds and backtests never see it.
+  Dividends paid during the gap (USD 0.02 in March 2025) are not taken off.
+- **Terms.** ESMA's legal notice allows reproduction with the source acknowledged; a transformed version must not
+  suggest ESMA endorses it. Every place that uses the periods says «Kilde: ESMA FIRDS, bearbeidet; ESMA står ikke bak
+  dashbordet» with links to the register and the notice. No rate limit is stated; two requests a week. Yahoo and Norges
+  Bank as before (D63, D65).
+- **On the way.** Two desk tests ran the desk on the clock against a synthetic store that ends 4 Nov 2026 and failed
+  from December; they now pin the day, like the other desk tests.
+- **Not built:** the full Oslo universe from FIRDS (the review's first proposal; the universe stays as it is), a
+  history of listings that FIRDS' search has replaced (the register's daily delta files would hold them, at tens of MB
+  a day), and substitute lines for other dual listings. On the store of 9 Dec 2026 the only other non-listed stretch is
+  one session for Aker (7 Sep 2004, the day before its FIRDS record starts); no other company has one.
+
 ## D78. Two cross-checks of Yahoo: dividends against NewsWeb, annual statements against Brønnøysund
 
 Points 3 and 4 of the data-source review of 9 Dec 2026 (`datakilder.md`, outside git). The checks only report: nothing
