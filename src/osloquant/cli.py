@@ -1520,6 +1520,45 @@ def data_audit(since: str = typer.Option("2010-01-01", help="First ex-date to ch
         console.print(f"[yellow]failed: {', '.join(res['failed'])}[/yellow]")
 
 
+@data_app.command("check")
+def data_check(
+    only: str | None = typer.Option(None, "--only", help="dividends or statements (default: both)."),
+) -> None:
+    """Cross-check Yahoo against a second source and cache the result for the Datahelse page (D78): dividends against
+    NewsWeb's ex-date notices (converted with Norges Bank's rate), annual statements against Brønnøysund. Only reports;
+    the store is never changed. A failed check keeps its old cache. Run weekly by the Sunday task."""
+    _setup()
+    from osloquant.dashboard import crosscheck as ck
+    from osloquant.dashboard import feeds
+
+    which = ("dividends", "statements") if not only else (only.strip().lower(),)
+    if not set(which) <= {"dividends", "statements"}:
+        console.print("[red]--only takes dividends or statements[/red]")
+        raise typer.Exit(2)
+    res = ck.run(which, log=console.print)
+    ov = ck.overview()
+    for key, outcome in res.items():
+        console.print(f"{key}: {outcome}")
+    d, s = ov.get("dividends"), ov.get("statements")
+    if "dividends" in res and d:
+        fl = ck.dividend_flags(d)
+        console.print(f"dividends: {len(d.get('items') or [])} checked since {d.get('since')}, {len(fl)} flagged")
+        for r in fl:
+            n, y = r.get("notice") or {}, r.get("yahoo") or {}
+            console.print(f"  {r['code']} {', '.join(r['issues'])}: NewsWeb {n.get('currency') or ''} {n.get('amount') if n.get('amount') is not None else '-'} "
+                          f"ex {n.get('ex_date') or '-'}; Yahoo NOK {y.get('amount', '-')} ex {y.get('date', '-')}"
+                          + (f"; rate {r['rate']['value']:.4f} ({r['rate']['date']})" if r.get("rate") else "")
+                          + (f"; diff {r['diff'] * 100:+.1f} %" if r.get("diff") is not None else ""))
+    if "statements" in res and s:
+        fl = ck.statement_flags(s)
+        console.print(f"statements: {len(s.get('items') or [])} companies, {len(fl)} figures over 2 %")
+        for r in fl:
+            console.print(f"  {r['code']} {r['year']} {r['label']}: Yahoo {r['yahoo']:,.0f} vs Brreg {r['brreg']:,.0f} {r['currency']} ({r['diff'] * 100:+.1f} %)")
+    if any(not v.startswith("ok") for v in res.values()):
+        console.print(f"[yellow]a check failed; its old cache ({feeds.cache_dir()}) is kept[/yellow]")
+        raise typer.Exit(1)
+
+
 @data_app.command("health")
 def data_health() -> None:
     """Print the data-health problems (the Datahelse page's warning box)."""

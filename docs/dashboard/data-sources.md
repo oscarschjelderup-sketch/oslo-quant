@@ -248,8 +248,24 @@ chart-data workbook, but its file name changes every time (`data-charts-mpr-2-24
 the sheet and the day copied (27 Nov 2026). The policy rate itself is `IR/B.KPRA.SD.R` (section 2). Norges Bank allows
 reproduction with the bank as the source.
 
+## 9. Listing periods (D77): ESMA FIRDS
 
-## 9. Analyst consensus (D79): the companies' own pages, Yahoo as the fallback
+**Status: VERIFIED 9 Dec 2026.** The Financial Instruments Reference Data System, ESMA's register of every instrument
+admitted to trading on an EU/EEA venue. Its public search index answers JSON:
+`GET https://registers.esma.europa.eu/solr/esma_registers_firds/select?q=isin:(<ISIN> OR ...)&fq=mic:(XOSL OR XOAS OR MERK)&fq=gnr_cfi_code:E*&fq=latest_received_flag:1&fl=isin,mic,gnr_full_name,gnr_cfi_code,lei,mrkt_trdng_start_date,mrkt_trdng_trmination_date,status&rows=1000&wt=json`.
+One record per ISIN and venue with the first trading day and, when it ended, the last (`9999-12-31` = open). No ticker,
+no sector. The dashboard asks for the universe's 75 ISINs (`resources/listing_isins.yaml`) and then for their issuers'
+LEIs, two requests at most once a week.
+- **Limits of the index:** records start with MiFID II (2018); a newer record for the same ISIN and venue replaces the
+  older one in the search (Borr's Oslo Børs record for 2021–2024 is gone since it came back in 2026). The dashboard
+  therefore calls a stretch «not listed» only where a record starts right after it or ends right before it.
+- **Terms:** ESMA's legal notice (https://www.esma.europa.eu/about-esma/legal-notice-and-data-protection): reproduction
+  is authorised with the source acknowledged; a transformed version must say ESMA does not endorse it. No robots.txt,
+  no stated rate limit. The pages say «Kilde: ESMA FIRDS, bearbeidet; ESMA står ikke bak dashbordet».
+- **The substitute line for Borr** (chart only): `BORR` on NYSE from Yahoo Finance (as in section 7) and Norges Bank's
+  `EXR/B.USD.NOK.SP` with `startPeriod`/`endPeriod` (section 2), fetched with the weekly listing refresh.
+
+## 10. Analyst consensus (D79): the companies' own pages, Yahoo as the fallback
 
 **Status: VERIFIED 9 Dec 2026** for the twelve fetched companies. `src/osloquant/resources/consensus_sources.yaml`
 has one line per universe company: where its consensus is (URL, format, who compiles it, the page's date when
@@ -279,6 +295,7 @@ At most weekly, every other day from ten days before a report to three after (Ne
 | Fish Pool JSON | daily | `time` / `id` |
 | ECB Data Portal (DFR) | daily, with the macro feed | `TIME_PERIOD` of the last change |
 | Norges Bank rate path | by hand after each Monetary Policy Report | `published` in the resource file |
+| ESMA FIRDS (listing periods) | weekly, with the evening refresh | `mrkt_trdng_start_date` / `mrkt_trdng_trmination_date` |
 | Company consensus pages (12) | weekly; every other day around a report | the page's own date |
 | Yahoo estimates | weekly per stock | fetch time (Yahoo gives no estimate dates) |
 

@@ -1350,6 +1350,143 @@ each stock, not in a separate window.
 - **Private cases** stay private: a report folder outside the repository (the Outlet case) can be imported by
   pointing at the folder; the files land only in the private home.
 
+## D76. Faster pages: kept until the data changes, built before the first click
+
+Asked for on 9 Dec 2026: «det går litt tregt». Measured on the real home before the change: a stock page took 0.6 s on
+the server and 1.3 s until the browser had it (0.6 s of that the browser parsing Plotly, 4.8 MB, on every page); the
+front page 0.5 s, cold 2 s.
+
+- **Where the time went.** Every click rebuilt everything: the signal indicators and channel fits for all stocks
+  (0.2–0.3 s), the news mention search over every headline (0.5 s on the front page), a database query per page for the
+  newest bar (55 ms × 4), and Plotly loaded on pages that draw no Plotly chart.
+- **Pages kept until the data changes** (`dashboard/speed.py`). A fingerprint of the private home – the price store,
+  the feeds, the research book, the judgement log, the cases and reports, the desk and the chief – plus today's date.
+  A rendered page is served again while the fingerprint is the same, for at most 30 minutes; any posted form empties
+  the cache; `?fresh=1` skips it. Not cached: the front page (a visit marks signals seen), redirects and files. The
+  front page's own state file is left out of the fingerprint, or every visit to «I dag» would empty the cache.
+- **Slow computations kept per key.** The signal scan per snapshot and odds file; the news ranking per feed files,
+  codes and a ten-minute window; the newest bar per price-file stamp.
+- **Built before the first click.** At start, and again whenever the fingerprint changes (checked every five minutes),
+  a background thread builds the overview pages and the stock page of every company in the research book, on the
+  watchlist or with a published report.
+- **Plotly only where a chart is drawn.** The library is included only when the page's body calls Plotly.
+- **Result** (same machine, real home): a page seen before 3 ms instead of 0.4–0.7 s; a warmed stock page on its first
+  click about the same; the front page 0.25 s instead of 0.5 s. The test suite switches the cache off (its fixtures
+  change data without touching files); `tests/test_fart.py` tests the cache, the memo, the warming and Plotly.
+- **On the way.** Two desk tests used the wall clock for the page's run while their fixture is dated 4 Nov 2026; on
+  9 Dec the fixture's events had passed. They now run on the fixture's day.
+
+## D77. Not listed in Oslo is not a missing price: listing periods from ESMA FIRDS
+
+The data-source review of 9 Dec 2026 (outside git) found that the «missing prices for Borr in 2025» are not a data
+hole: Borr left Oslo Børs at the end of 2024 and came back on Euronext Growth Oslo on 19 Dec 2025, then moved to Oslo
+Børs on 21 May 2026. ESMA's register FIRDS gives, per ISIN and venue, the first and last trading day, free and legally.
+(D76 is the open PR #24; D78 and D79 are taken by parallel work.)
+
+- **The universe only.** `resources/listing_isins.yaml` holds the ISINs of the 65 companies in `universe.yaml`, found
+  on 9 Dec 2026 by searching FIRDS for each name among the equity records on XOSL, XOAS and MERK and checking the
+  issuer's LEI; every entry carries its source and the day. All 65 were found, none is «ukjent». Older ISINs of the
+  same line are listed (Borr has four, DNB, KOG, TOM, FRO, HAFNI, BWLPG and ARCH two); the other share class (ODFB,
+  WWIB), temporary lines for new shares, and the old DOF ASA are left out and said so. A code with no entry would be
+  «ukjent» on the pages, never guessed. The universe is not extended.
+- **The feed `listings`** (`dashboard/listings.py`): two requests to FIRDS' search index (the ISINs, then their LEIs,
+  so a successor ISIN that starts the session after the old one ends – same LEI, same CFI, never concurrent – is found
+  without a hand edit), at most once a week from the evening refresh; a failed fetch keeps the old cache, and the run
+  log and the source list say so. Records on one venue that follow each other within five days are one period.
+- **Three kinds of stretch without prices.** «Ikke notert i Oslo»: FIRDS has no Oslo record for the days, and an
+  admission starts right after them or a listing ended right before them. «Mangler kurs»: FIRDS says listed, the store
+  has no price – still a warning. «Ukjent»: the register is silent (its records start in 2018, and a newer record for
+  the same ISIN and venue replaces the older one in the search – Borr's Oslo Børs record for 2021–2024 is gone), so
+  the gap stays a gap. Nothing is hidden on the register's silence.
+- **Where it shows.** Data health: the price table no longer counts Borr's 245 sessions (2 Jan – 18 Dec 2025) as a gap
+  or as missing closes and names them in their own column; a new card «Noteringsperioder i Oslo (ESMA FIRDS)» lists
+  ISINs, periods per venue, the non-listed stretches, the notes, and the days with prices the register no longer
+  covers. The source list has «Noteringsperioder» (weekly). The adjusted-price source, the front page's banner and the
+  desk's data line leave out a stock that was on no Oslo venue on the session, and say so, so a delisting is not a
+  missing close. A stock that left every Oslo venue is not «stale».
+- **The price chart.** The non-listed sessions get room on the time scale as empty points and a grey band; the Oslo
+  line does not run across it; the hover box says «Ikke notert i Oslo …» with the register's reason; a change across
+  the gap is labelled «Endring siden <date>». The chart had no room for such a stretch before (the scale is sessions
+  with a price).
+- **The substitute line (Borr only).** «NYSE-kurs × USD/NOK (erstatning, ikke Oslo-kurs)»: Borr's NYSE close (Yahoo)
+  times Norges Bank's USD/NOK fixing of the day, scaled by the Oslo series' own dividend factor on the first Oslo
+  session after the gap so it meets the adjusted line. Checked on 9 Dec 2026: at the edges it is within 1–4 % of the
+  Oslo closes (30 Dec 2024: Oslo 40.56, NYSE × USD/NOK 42.19; 19 Dec 2025: 39.50 against 39.68), the gap a different
+  market and time of day explain. Dashed, grey, labelled, with a button to hide it. It lives in the listings feed and
+  the chart payload only: never written to the price store, so signals, the desk, odds and backtests never see it.
+  Dividends paid during the gap (USD 0.02 in March 2025) are not taken off.
+- **Terms.** ESMA's legal notice allows reproduction with the source acknowledged; a transformed version must not
+  suggest ESMA endorses it. Every place that uses the periods says «Kilde: ESMA FIRDS, bearbeidet; ESMA står ikke bak
+  dashbordet» with links to the register and the notice. No rate limit is stated; two requests a week. Yahoo and Norges
+  Bank as before (D63, D65).
+- **On the way.** Two desk tests ran the desk on the clock against a synthetic store that ends 4 Nov 2026 and failed
+  from December; they now pin the day, like the other desk tests.
+- **Not built:** the full Oslo universe from FIRDS (the review's first proposal; the universe stays as it is), a
+  history of listings that FIRDS' search has replaced (the register's daily delta files would hold them, at tens of MB
+  a day), and substitute lines for other dual listings. On the store of 9 Dec 2026 the only other non-listed stretch is
+  one session for Aker (7 Sep 2004, the day before its FIRDS record starts); no other company has one.
+
+## D78. Two cross-checks of Yahoo: dividends against NewsWeb, annual statements against Brønnøysund
+
+Points 3 and 4 of the data-source review of 9 Dec 2026 (`datakilder.md`, outside git). The checks only report: nothing
+in the store is changed, and the universe file is not touched.
+
+- **What is compared.**
+  - *Dividends:* every NewsWeb ex-date notice (category 1101) of the last two years for the 65 universe stocks against
+    `StockAction` (Yahoo, after cleaning rule 0). Flags: a dividend Yahoo lacks, one NewsWeb lacks, another ex-date, or
+    an amount more than 2 % off. A foreign amount is converted at Norges Bank's fixing on the ex-date (the last fixing
+    before it on a holiday); the rate, its date and a link to the series are stored with the row. A notice's amount is
+    divided by the splits after its ex-date, as Yahoo divides its own (KOG 5:1, June 2025).
+  - *Statements:* Yahoo's annual revenue, operating income, net income, total assets and equity against the group
+    accounts in Regnskapsregisteret (`data.brreg.no/regnskapsregisteret/regnskap/<orgnr>`, NLOD, no key). Group against
+    group only; parent-only accounts are named and not compared. A year filed in another currency than Yahoo's
+    reporting currency is left out and named; nothing is converted. Equity is Yahoo's shareholders' equity plus minority
+    interest, because Brønnøysund's includes it. Revenue is accepted when Brønnøysund's *salgsinntekter* match and
+    operating profit when Yahoo's EBIT matches, and the note says so. Net income is not adjusted: Yahoo's line is to the
+    parent's shareholders, Brønnøysund's *årsresultat* includes minorities, and the note says that when Yahoo shows a
+    minority interest.
+- **The organisation number is never guessed.** The legal name comes from NewsWeb's issuer list for the ticker. GLEIF
+  is asked for that exact legal name (once more by full text, accepting only the same words in another order: «Bakkafrost
+  P/f» is «P/F BAKKAFROST»); its record gives the jurisdiction and `registeredAs`, which is then confirmed by name in
+  Enhetsregisteret. Without a GLEIF record an exact-name hit in Enhetsregisteret (not a foreign branch) is used. Two
+  candidates, or registers that disagree, give no number. The route is stored with each company. The ISIN route of the
+  review was not used: the universe has no ISINs, and the ticker → legal name → LEI chain needs none.
+- **Parsing a notice.** Title first; the body only when the title lacks the amount or the ex-date (104 of 319 notices on
+  the first run). The body is read and dropped: the cache holds headline, link, time and the parsed figures. Oslo Børs'
+  key-information template is read (an ordinary plus an extraordinary amount on one notice are summed: Equinor Q3 2024),
+  and «kr», «$» and «US$» are currencies. The notice published on the ex-date wins over key-information notices; when only
+  key information gives the amount and names a regular and a special dividend, the two are summed (Gjensidige). A
+  «today» notice whose text names a date more than three days off uses its publication day (SpareBank 1 Sør-Norge's
+  «i dag … 2025» of 24 Apr 2026). Matching is on the same day first, then the nearest day within a week.
+- **Running.** `oq data check [--only dividends|statements]`, and weekly from `run_weekly.ps1` after the statements are
+  recorded. Results are cached in `feeds/check_dividends.json` and `feeds/check_statements.json`. NewsWeb is listed
+  incrementally (from a week before the last list) at 0.6 s between requests; organisation numbers are looked up again
+  after 90 days; GLEIF at 1.1 s (its limit is 60 a minute); Brønnøysund at 0.5 s. A run where NewsWeb or Brønnøysund
+  answers for nothing fails and keeps last week's cache; one company that fails keeps its own old figures. Banks and
+  insurers: Regnskapsregisteret's open API answers 500 «oppstillingsplan som ikke er støttet (BANK)»; that is stored as
+  an answer and not asked again for 90 days. A parser version in the cache makes an improved parser read old notices
+  once more.
+- **Shown.** A «Kontroller» card on Datahelse: per check a summary, one row per company with what is off, and folded
+  detail with both sources, their dates and links. One folded line on the stock page's Regnskap tab when a check flagged
+  the stock. Two sources of a new kind «check» in `sources.py`, with their terms: they show on Datahelse (stale, failed,
+  never run) but not in the front page's warning, because no number leans on them.
+- **First run on a copy of the home, 9 Dec 2026.**
+  - *Dividends:* 319 notices on 58 stocks; 244 dividends since 9 Dec 2024, 238 in both sources, 238 amounts compared,
+    43 flags in 13 stocks. 37 are amounts: for OET, BWLPG, BWO, FRO, HAFNI, SNI and WAWI Yahoo's NOK amount is the USD
+    amount at one rate, 9.82, for every dividend back to December 2024, not the ex-date rate (−12.8 % to +6.4 % against
+    Norges Bank; BWLPG's NOK-declared June 2026 dividend +6.2 %). Cleaning rule 0 (D64) does not fire for these, because
+    Yahoo's adjustment uses the same converted amount. Yahoo lacks WWI's NOK 8.00 of 12 Nov 2025 and SOFF's USD 0.05 of
+    10 Mar 2026; NewsWeb has no 1101 notice for DNB 22 Apr 2026, MOWI 13 Nov 2026, STB 10 Apr 2026 and TGS 8 May 2026.
+  - *Statements:* 44 of 65 companies compared (627 figures, 142 over 2 % in 38 companies: operating profit 64, net
+    profit 59, revenue 14, equity 3, total assets 2); 13 not registered in Norway (BM, CY, LU, SG, MH, FO); 6 banks and
+    insurers not in the open API; VAR and OKEA only parent accounts. Clean on every figure: HAUTO, EPR, KID, SATS, NOD,
+    BOUV. The flags are mostly definitions (Yahoo's operating income, net income to the parent), but some are large and
+    worth a look before a case leans on them: SOFF and DOFG 2023 and TOM 2023 are restated by Yahoo into the later
+    reporting currency (left out), NHY operating income +148 % to +301 %, AKSO 2023 net income 11.6 bn against −15 m,
+    STB revenue ×6 (insurance income).
+- **Not done.** Nothing is corrected in the store; whether rule 0 should use NewsWeb's currency (the review's suggestion)
+  is for Oscar after reading the flags. Quarterly figures, cash flow and the ESEF filings are not compared.
+
 ## D79. The companies' own consensus first, Yahoo as the fallback
 
 Asked for on 9 Dec 2026, point 5 of the data-source review (`Pareto Equity Research/datakilder-2026-12-09/datakilder.md`).

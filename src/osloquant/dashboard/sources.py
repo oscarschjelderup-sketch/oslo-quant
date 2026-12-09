@@ -35,11 +35,12 @@ class Source:
     key: str
     name: str                # what a person calls it
     origin: str              # where it comes from
-    kind: str                # "table" (the store), "feed" (a cache file), "estimates" (a cache file fetched per company when due, D79)
+    kind: str                # "table" (the store), "feed" (a cache file), "estimates" (a cache file fetched per company when due,
+                             # D79), "check" (a cached cross-check, D78), "file", "event"
     cadence: str             # "daily" or "weekly"
     affects: str             # the numbers that lean on it
     ref: str                 # the schema name or the feed name
-    terms: str = ""          # what the source's terms allow, where it matters for how it is read (D79)
+    terms: str = ""          # the terms the source is used under, where they were read for it
 
 
 SOURCES: tuple[Source, ...] = (
@@ -58,6 +59,8 @@ SOURCES: tuple[Source, ...] = (
     Source("news", "Nyhetsoverskrifter", "RSS: E24, DN, Finansavisen, NRK", "feed", "daily", "nyhetslisten på aksjesiden", "news"),
     Source("macro", "Makroserier", "Norges Bank, Yahoo Finance, SSB, hvakosterstrommen.no, FRED, ESB (ECB Data Portal)", "feed", "daily",
            "makrostripen, makrosiden og følsomheten per aksje", "macro"),
+    Source("listings", "Noteringsperioder", "ESMA FIRDS (EUs instrumentregister)", "feed", "weekly",
+           "skillet mellom «ikke notert i Oslo» og «mangler kurs» på Datahelse, i kursgrafen og i kursvarslene", "listings"),
     Source("ratepath", "Rentebanen", "Norges Banks pengepolitiske rapporter, skrevet av for hånd", "file", "report",
            "«Styringsrenten mot rentebanen» og rapportdagene i «Renter og sektorene» på makrosiden", "norges_bank_rate_path.yaml"),
     Source("consensus", "Konsensus før rapport", "MFN (Modular Finance)", "event", "event", "konsensus-kolonnen i rapportanalysen (bare der den er registrert)", "consensus",
@@ -67,11 +70,19 @@ SOURCES: tuple[Source, ...] = (
            "hvert nettsted har egne vilkår (resources/consensus_sources.yaml): bare privat lesing, robots.txt sjekkes før hver henting, maks ukentlig og rundt rapporter"),
     Source("consensus_yahoo", "Analytikerestimater (Yahoo)", "Yahoo Finance", "estimates", "weekly", "konsensuskortet når selskapet ikke har egen konsensus, og sammenligningen ved siden av",
            "consensus_yahoo", "Yahoos vilkår: privat, ikke-kommersiell bruk; ett kall per aksje i uken"),
+    # the two cross-checks of D78: they change no number, they say where Yahoo and a second source disagree
+    Source("check_dividends", "Utbyttekontroll", "Oslo Børs NewsWeb (kategori 1101 EX DATE) og Norges Banks valutakurser, mot Yahoo", "check", "weekly",
+           "ingen tall – «Kontroller» på Datahelse og kontroll-linjen på aksjesidens Regnskap-fane", "check_dividends",
+           "NewsWeb: bare privat bruk, innholdet publiseres ikke (bare tittel, lenke, tid og tallene lagres); Norges Bank: NLOD 2.0"),
+    Source("check_statements", "Årsregnskap fra Brønnøysund", "Brønnøysundregistrene (Regnskapsregisteret), GLEIF og Enhetsregisteret, mot Yahoo", "check", "weekly",
+           "ingen tall – «Kontroller» på Datahelse og kontroll-linjen på aksjesidens Regnskap-fane", "check_statements",
+           "Regnskapsregisteret og Enhetsregisteret: NLOD 2.0, kilden oppgis, uten nøkkel; GLEIF: CC0"),
 )
 BY_KEY = {s.key: s for s in SOURCES}
 FEED_KEY = {s.ref: s.key for s in SOURCES if s.kind == "feed"}
 TABLE_KEY = {"Stock1dAdjKdata": "prices_adj", "Stock1dKdata": "prices_raw", "Index1dKdata": "index", "IncomeStatement": "finance",
              "BalanceSheet": "finance", "CashFlowStatement": "finance", "FinanceFactor": "finance"}
+ROW_UNIT = {"listings": "selskaper"}
 STATE_NO = {"ok": "ok", "partial": "delvis", "stale": "utdatert", "failed": "feilet", "never": "aldri hentet"}
 EXPECTED_NO = {"daily": "hver børsdag etter stengetid", "weekly": "minst én gang i uken", "event": "når en ny rapport leses",
                "report": "for hånd etter hver pengepolitiske rapport"}
@@ -260,6 +271,8 @@ def _table_status(src: Source, now: pd.Timestamp, run: dict) -> dict:
         return {"state": "ok" if fresh else "stale", "data_to": newest, "behind": behind,
                 "detail": detail + ("" if fresh else f". Ikke hentet siden {dato_tid(ok_at, True)} – kjør oq record --finance.")}
     behind = sorted(c for c, d in last.items() if d < newest)
+    off = not_listed_on(behind, newest) if src.key == "prices_adj" else []
+    behind = [c for c in behind if c not in off]
     state = "ok" if newest >= expected else "stale"
     detail = f"{len(last)} {'aksjer' if src.key == 'prices_adj' else 'serier'} til {dato(newest)}"
     if newest < expected:
@@ -267,14 +280,31 @@ def _table_status(src: Source, now: pd.Timestamp, run: dict) -> dict:
     elif behind and src.key == "prices_adj":
         state = "partial"
         detail += f"; {len(behind)} uten siste sluttkurs ({', '.join(behind[:6])})"
-    return {"state": state, "data_to": newest, "behind": behind, "detail": detail}
+    if off:
+        detail += f"; {len(off)} ikke notert i Oslo {dato(newest)} ifølge ESMA FIRDS ({', '.join(off[:6])}) – ikke en manglende kurs"
+    return {"state": state, "data_to": newest, "behind": behind, "not_listed": off, "detail": detail}
+
+
+def not_listed_on(codes, day) -> list[str]:
+    """The codes that, by the listing periods from ESMA FIRDS (D77), were on no Oslo venue that day. A code whose
+    periods are not known is never in the list: its missing price stays a missing price."""
+    try:
+        from osloquant.dashboard import listings as ls
+
+        doc = ls.load()
+        if not doc:
+            return []
+        return [c for c in codes if ls.listed_on(c, day, doc) is False]
+    except Exception:  # noqa: BLE001 – an unreadable cache must not hide or invent a warning
+        return []
 
 
 def _feed_status(src: Source, now: pd.Timestamp, run: dict) -> dict:
     doc = fd.read(src.ref)
     ok_at = _oslo(run.get("last_ok") or (doc or {}).get("fetched_at"))
     if doc is None or ok_at is None:
-        return {"state": "never" if not run.get("last_error") else "failed", "detail": "ingen data i cachen – kjør oq dashboard --refresh", "data_to": None}
+        how = "oq data check" if src.kind == "check" else "oq dashboard --refresh"
+        return {"state": "never" if not run.get("last_error") else "failed", "detail": f"ingen data i cachen – kjør {how}", "data_to": None}
     if src.cadence == "daily":
         due = expected_session(now) + pd.Timedelta(hours=CLOSE_HOUR)
         fresh = ok_at >= due
@@ -287,7 +317,7 @@ def _feed_status(src: Source, now: pd.Timestamp, run: dict) -> dict:
     items = doc.get("items")
     n = len(items) if isinstance(items, list | dict) else None
     day = str(doc.get("date") or "")
-    detail = (late if not fresh else (f"{n} rader" if n is not None else (("uke" + day[4:] if day.startswith("week ") else f"siste verdi {dato(day)}") if day else "")))
+    detail = (late if not fresh else (f"{n} {ROW_UNIT.get(src.key, 'rader')}" if n is not None else (("uke" + day[4:] if day.startswith("week ") else f"siste verdi {dato(day)}") if day else "")))
     state = "ok" if fresh else "stale"
     if fresh and note:
         state, detail = "partial", note
@@ -325,7 +355,7 @@ def status(now: pd.Timestamp | None = None) -> list[dict]:
         else:
             st = _table_status(src, now, run) if src.kind == "table" else _feed_status(src, now, run)
         attempt, ok_at = _oslo(run.get("last_attempt")), _oslo(run.get("last_ok"))
-        if src.kind in ("feed", "estimates") and ok_at is None:
+        if src.kind in ("feed", "estimates", "check") and ok_at is None:
             ok_at = _oslo((fd.read(src.ref) or {}).get("fetched_at"))
         if src.kind == "file":
             ok_at = st.get("copied")
@@ -336,7 +366,7 @@ def status(now: pd.Timestamp | None = None) -> list[dict]:
             state = "failed"
         recent = (run.get("runs") or [])[-30:]
         out.append({"key": src.key, "name": src.name, "origin": src.origin, "kind": src.kind, "cadence": src.cadence, "expected": EXPECTED_NO[src.cadence],
-                    "affects": src.affects, "state": state, "state_no": STATE_NO[state], "detail": st.get("detail") or "", "behind": st.get("behind") or [],
+                    "affects": src.affects, "terms": src.terms, "state": state, "state_no": STATE_NO[state], "detail": st.get("detail") or "", "behind": st.get("behind") or [],
                     "last_ok": ok_at, "last_attempt": attempt, "error": run.get("last_error") if failing else None,
                     "runs": len(recent), "fails": sum(not r.get("ok") for r in recent)})
     return out
@@ -422,8 +452,9 @@ def cross_lines(rows: list[dict]) -> list[str]:
 
 
 def not_ok(sts: list[dict]) -> list[dict]:
-    """The sources the reader must know about before reading a number: stale, failed or never fetched."""
-    return [s for s in sts if s["state"] in ("stale", "failed", "never")]
+    """The sources the reader must know about before reading a number: stale, failed or never fetched. A cross-check
+    (kind «check», D78) feeds no number, so it is shown on the data-health page and not in the front page's warning."""
+    return [s for s in sts if s["state"] in ("stale", "failed", "never") and s.get("kind") != "check"]
 
 
 def problem_lines(sts: list[dict]) -> list[str]:
@@ -479,7 +510,7 @@ def table_html(sts: list[dict]) -> str:
     fails = lambda s: f'{s["fails"]} av {s["runs"]}' if s["runs"] else "–"  # noqa: E731
     rows = "".join(
         f'<tr><td class="l"><b>{E(s["name"])}</b><div class="src">{E(s["origin"])}</div>'
-        + (f'<div class="src">Vilkår: {E(BY_KEY[s["key"]].terms)}</div>' if s["key"] in BY_KEY and BY_KEY[s["key"]].terms else "") + '</td>'
+        + (f'<div class="src">Vilkår: {E(s["terms"])}</div>' if s.get("terms") else "") + '</td>'
         f'<td class="l {"st-bad" if s["state"] in ("stale", "failed", "never") else ("st-warn" if s["state"] == "partial" else "st-ok")}">{E(s["state_no"])}</td>'
         f'<td class="l">{when(s["last_ok"])}</td><td class="l">{when(s["last_attempt"])}</td>'
         f'<td>{fails(s)}</td><td class="l">{E(s["expected"])}</td>'

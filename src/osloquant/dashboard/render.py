@@ -124,6 +124,8 @@ table.stm td:first-child { font-weight:500; } table.stm th { white-space:nowrap;
 .pc-sub { color:var(--muted); font-size:12px; margin:0 0 4px; }
 .pc-sub .delayed, .pc .delayed { display:inline-block; font-size:10px; font-weight:700; letter-spacing:0.3px; text-transform:uppercase; color:var(--gold); background:var(--gold-bg); border-radius:3px; padding:0 5px; }
 .pc-lines { font-size:12.5px; margin:0 0 6px; cursor:help; }
+.pc-bands { font-size:12px; margin:0 0 6px; color:var(--text); } .pc-bands .sw { display:inline-block; width:14px; height:11px; vertical-align:-1px; margin-right:4px; background:rgba(138,150,160,0.35); border-radius:2px; }
+.pc-bands .dash { display:inline-block; width:16px; height:0; vertical-align:3px; margin:0 4px 0 8px; border-top:2px dashed #6b7781; }
 .pc-tools { display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; margin:4px 0 6px; }
 .pc-tools .grp { display:inline-flex; gap:3px; align-items:center; flex-wrap:wrap; }
 .pc-tools .lbl { color:var(--muted); font-size:11.5px; margin-right:3px; }
@@ -341,7 +343,8 @@ def heat(v):
 def page(title: str, active: str, body: str, generated: datetime | None = None, static: bool = False) -> str:
     nav = nav_html(active)
     search = '' if static else '<form action="/go" method="get"><input name="code" placeholder="Ticker (MOWI)"></form>'
-    plotly = '' if static else '<script src="/static/plotly.min.js"></script>' + PLOTLY_LOCALE
+    # the 4.8 MB library only where a chart is drawn: a page without one opens without parsing it (D76)
+    plotly = '' if static or "Plotly" not in body else '<script src="/static/plotly.min.js"></script>' + PLOTLY_LOCALE
     icon = '' if static else '<link rel="icon" href="/favicon.ico">'
     note = ('<div class="src">Statisk kopi skrevet av kveldsoppgaven. Det levende dashbordet: <code>oq dashboard</code> → '
             '<a href="http://127.0.0.1:8060/">http://127.0.0.1:8060/</a></div>') if static else ''

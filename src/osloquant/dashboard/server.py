@@ -425,8 +425,47 @@ def _update_html(code: str, c, today) -> str:
     return up.block_html(item, rows)
 
 
+#: pages kept between clicks (D76). Not cached: the front page (a visit marks signals seen), redirects, files, and
+#: everything that is not a plain GET of an HTML page.
+NO_CACHE = ("/", "/go", "/ping", "/favicon.ico")
+NO_CACHE_PREFIX = ("/static/", "/reports/", "/report/")
+
+
 def create_app() -> Flask:
     app = Flask(__name__)
+    from osloquant.dashboard import speed
+
+    pages = speed.PageCache()
+    app.config["PAGE_CACHE"] = pages
+
+    def _cacheable() -> bool:
+        p = request.path
+        return (request.method == "GET" and p not in NO_CACHE and not p.startswith(NO_CACHE_PREFIX)
+                and request.args.get("fresh") is None and speed.ENABLED)
+
+    @app.before_request
+    def _from_cache():
+        if request.method != "GET":
+            pages.clear()                     # a posted form changes what the pages say
+            speed.clear_memo()
+            return None
+        if not _cacheable():
+            return None
+        request.environ["oq.stamp"] = stamp = speed.data_stamp()
+        hit = pages.get(request.full_path, stamp)
+        if hit is not None:
+            body, mimetype = hit
+            request.environ["oq.hit"] = True
+            return Response(body, mimetype=mimetype, headers={"X-Page-Cache": "hit"})
+        return None
+
+    @app.after_request
+    def _to_cache(resp):
+        stamp = request.environ.get("oq.stamp")
+        if stamp is not None and not request.environ.get("oq.hit") and resp.status_code == 200 and resp.mimetype == "text/html" and not resp.direct_passthrough:
+            pages.put(request.full_path, stamp, resp.get_data(), resp.mimetype)
+            resp.headers["X-Page-Cache"] = "miss"
+        return resp
 
     @app.errorhandler(404)
     def not_found(e):
@@ -901,10 +940,49 @@ def write_static_today(path: Path | None = None, last_seen: str | None = None) -
     return path
 
 
+def warm_pages(app: Flask, extra: list[str] | None = None) -> int:
+    """Build the pages people open first into the page cache (D76): the overview pages and the stock page of every
+    company in the research book and on the watchlist. Runs in a background thread at start; returns pages built."""
+    urls = ["/makro", "/sectors", "/coverage", "/health", "/watchlist", "/chief", "/calendar", "/desk", "/screen"]
+    try:
+        from osloquant.dashboard import reportpdf as rpdf
+
+        reported = sorted(d.name for d in rpdf.root().iterdir() if d.is_dir()) if rpdf.root().exists() else []
+        codes = [c.code for c in bk.cases()] + [w["code"] for w in bk.watchlist() if not w.get("moved_to_book")] + reported
+    except Exception:  # noqa: BLE001 – warming is a convenience, never a reason to fail
+        codes = []
+    urls += [f"/aksje/{c}" for c in dict.fromkeys(codes)] + (extra or [])
+    n = 0
+    with app.test_client() as c:
+        for u in urls:
+            try:
+                n += c.get(u).status_code == 200
+            except Exception:  # noqa: BLE001
+                continue
+    return n
+
+
 def main(port: int = PORT, open_browser: bool = True) -> None:
     app = create_app()
+    import threading
+
+    def keep_warm():
+        # build the common pages at start, and again whenever the data changes (the evening run, a new report)
+        import time
+
+        from osloquant.dashboard import speed
+
+        last = None
+        time.sleep(1.5)
+        while True:
+            stamp = speed.data_stamp()
+            if stamp != last:
+                warm_pages(app)
+                last = stamp
+            time.sleep(300)
+
+    threading.Thread(target=keep_warm, name="warm-pages", daemon=True).start()
     if open_browser:
-        import threading
         import webbrowser
 
         threading.Timer(1.2, lambda: webbrowser.open(f"http://127.0.0.1:{port}/")).start()

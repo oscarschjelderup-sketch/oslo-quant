@@ -286,6 +286,57 @@ def lines(case, last_px: float) -> list[dict]:
     return out
 
 
+# ------------------------------------------------------------------------------------------------ not listed in Oslo (D77)
+def _raw_close(code: str, day: pd.Timestamp) -> float | None:
+    from osloquant.domain import Stock1dKdata
+
+    df = Stock1dKdata.query_data(code=code, columns=["timestamp", "close"], start_timestamp=day, end_timestamp=day + pd.Timedelta(days=1))
+    if df is None or df.empty:
+        return None
+    df = df.dropna(subset=["close"])
+    hit = df[pd.to_datetime(df["timestamp"]).dt.normalize() == day.normalize()]
+    return float(hit["close"].iloc[0]) if len(hit) else None
+
+
+def listing_bands(code: str, df: pd.DataFrame, doc: dict | None = None) -> tuple[list[dict], dict | None]:
+    """The stretches inside the chart's history when the stock was not listed in Oslo (ESMA FIRDS), as the sessions the
+    chart shades, and the labelled substitute line for them when the ISIN table names one. The substitute is scaled
+    by the Oslo series' own dividend factor (adjusted / quoted close) on the first Oslo session after the stretch, so
+    it meets the adjusted line there. Chart only."""
+    from osloquant.dashboard import listings as ls
+
+    try:
+        doc = ls.load() if doc is None else doc
+        ps = ls.periods_for(code, doc) if doc else None
+        if not ps or df.empty:
+            return [], None
+        idx = pd.DatetimeIndex(df.index)
+        st = [x for x in ls.stretches(idx, ps, idx[-1]) if x["kind"] == "not_listed"]
+    except Exception:  # noqa: BLE001 – the chart draws without the bands
+        return [], None
+    bands, sub_t, sub_v, srcs = [], [], [], []
+    for x in st:
+        bands.append({"from": f'{x["from"]:%Y-%m-%d}', "to": f'{x["to"]:%Y-%m-%d}', "n": x["n"], "t": [f"{d:%Y-%m-%d}" for d in x["days"]],
+                      "txt": f'Ikke notert i Oslo {dato(x["from"])} – {dato(x["to"])} ({x["n"]} børsdager)', "src": f'{x["why"]}. {ls.ATTRIBUTION}.'})
+        after = idx[idx > x["to"]]
+        factor = 1.0
+        if len(after):
+            try:
+                raw = _raw_close(code, after[0])
+                adj = float(df.loc[after[0], "close"])
+                if raw and adj > 0:
+                    factor = adj / raw
+            except Exception:  # noqa: BLE001 – unadjusted then
+                factor = 1.0
+        sub = ls.substitute_series(code, list(x["days"]), factor, doc)
+        if sub:
+            sub_t += sub["t"]
+            sub_v += sub["v"]
+            srcs.append(sub["src"])
+    subst = {"label": ls.SUBST_LABEL, "t": sub_t, "v": sub_v, "src": " ".join(dict.fromkeys(srcs))} if sub_t else None
+    return bands, subst
+
+
 # ------------------------------------------------------------------------------------------------ the payload and the card
 def payload(snap: mk.Snapshot, code: str, case=None, extra: dict | None = None) -> dict:
     """Everything the browser needs to draw the chart, as plain JSON (no NaN)."""
@@ -301,6 +352,9 @@ def payload(snap: mk.Snapshot, code: str, case=None, extra: dict | None = None) 
     cmp = comparisons(snap, code, idx)
     last_px = float(c.iloc[-1])
     dec = _decimals(df["high"])
+    bands, subst = listing_bands(code, df)
+    if subst:
+        subst["v"] = [round(v, dec) for v in subst["v"]]
     return {
         "code": code, "cur": "NOK", "src": SOURCE, "asof": f"{idx[-1]:%Y-%m-%d}",
         "t": [f"{d:%Y-%m-%d}" for d in idx],
@@ -311,6 +365,7 @@ def payload(snap: mk.Snapshot, code: str, case=None, extra: dict | None = None) 
         "cmp": cmp["cmp"], "cmp_off": cmp["off"],
         "events": events(code, idx, case, extra.get("dividends"), extra.get("insiders"), extra.get("newsweb_reports"), extra.get("cal_doc"), extra.get("log_rows"), extra.get("news")),
         "lines": lines(case, last_px),
+        "bands": bands, "subst": subst,
         "months": SHORT_MONTHS, "days": SHORT_DAYS,
     }
 
@@ -352,6 +407,9 @@ def card_html(data: dict, div_id: str = "chart-price") -> str:
             return f'<button type="button" data-cmp="{k}" aria-pressed="false" title="{E(c["label"] + ". " + c["src"] + ". Grafen viser da prosent siden periodens første dag for alle linjene.")}">{E(label)}</button>'
         return f'<button type="button" data-cmp="{k}" disabled title="{E(data["cmp_off"].get(k, "ikke tilgjengelig"))}">{E(label)}</button>'
 
+    sub = data.get("subst")
+    substb = ('<span class="grp"><span class="lbl">Uten Oslo-notering</span><button type="button" data-subst class="on" aria-pressed="true" '
+              f'title="{E(sub["label"] + ". " + sub["src"])}">Erstatning: NYSE × USD/NOK</button></span>') if sub else ""
     tools = ('<div class="pc-tools" role="toolbar" aria-label="Valg for kursgrafen">'
              '<span class="grp"><button type="button" data-type="area" class="on" aria-pressed="true" title="Sluttkurs som kurve">Kurve</button>'
              '<button type="button" data-type="candles" aria-pressed="false" title="Åpning, høy, lav og slutt per dag (justert)">Lysestaker</button></span>'
@@ -359,14 +417,20 @@ def card_html(data: dict, div_id: str = "chart-price") -> str:
              f'<span class="grp"><span class="lbl">Sammenlign</span>{cmpb("osebx", "OSEBX")}{cmpb("sector", "Sektor")}</span>'
              '<span class="grp"><button type="button" data-sma="50" aria-pressed="false" title="Glidende snitt av 50 sluttkurser">SMA 50</button>'
              '<button type="button" data-sma="200" aria-pressed="false" title="Glidende snitt av 200 sluttkurser">SMA 200</button></span>'
-             f'<span class="grp"><span class="lbl">Hendelser</span>{"".join(evb(k) for k in EV_LABEL)}</span></div>')
+             f'<span class="grp"><span class="lbl">Hendelser</span>{"".join(evb(k) for k in EV_LABEL)}</span>{substb}</div>')
     lines_txt = " · ".join(f'{E(ln["title"])} {E(_nf(ln["p"]))} (<span class="{"up" if ln["dist"] >= 0 else "down"}">{E(_pct(ln["dist"]))}</span> fra dagens kurs)' for ln in data["lines"])
     lines_html = f'<div class="pc-lines" title="{E("; ".join(ln["src"] for ln in data["lines"]))}">{lines_txt}</div>' if data["lines"] else ""
+    bands_html = ""
+    if data.get("bands"):
+        what = "; ".join(f'{dato(b["from"])} – {dato(b["to"])}' for b in data["bands"])
+        bands_html = (f'<div class="pc-bands" title="{E(" ".join(b["src"] for b in data["bands"]))}"><span class="sw"></span>Grått felt: ikke notert i Oslo {E(what)} '
+                      '(ESMA FIRDS) – ingen Oslo-kurs å vise, ikke et hull i dataene.'
+                      + (f'<span class="dash"></span>Stiplet linje: {E(sub["label"])}, bare i grafen.' if sub else "") + '</div>')
     blob = json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",", ":")).replace("</", "<\\/")
     return (f'<div class="pc"><div class="pc-head"><h3>Kurs <span class="unit">NOK</span> <span class="pc-info" title="{E(info)}">i</span></h3>'
             f'<div class="pc-ret" aria-live="polite"></div></div>'
             f'<div class="pc-sub">{E(code)} · daglige sluttkurser til {dato(last)} · justert for utbytte og splitt · Yahoo Finance via lageret, '
-            f'<span class="delayed" title="{E(SOURCE)}">forsinket</span></div>{lines_html}{tools}'
+            f'<span class="delayed" title="{E(SOURCE)}">forsinket</span></div>{lines_html}{bands_html}{tools}'
             f'<div class="pc-box"><div id="{div_id}" class="pc-canvas"></div><div class="pc-tip" hidden></div></div>'
             f'<noscript><p class="empty">Grafen trenger JavaScript.</p></noscript>'
             f'<script type="application/json" id="pc-data">{blob}</script>'

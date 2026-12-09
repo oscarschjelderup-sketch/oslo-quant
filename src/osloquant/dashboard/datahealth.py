@@ -20,23 +20,39 @@ from osloquant import judgements as jg
 from osloquant.dashboard import feeds as fd
 from osloquant.dashboard.dates import dato
 
-FEED_MAX_AGE_DAYS = {"announcements": 3, "news": 3, "rates": 7, "fx": 7, "brent": 7, "salmon": 14, "shorts": 7, "insiders": 7, "calendar": 14}
+FEED_MAX_AGE_DAYS = {"announcements": 3, "news": 3, "rates": 7, "fx": 7, "brent": 7, "salmon": 14, "shorts": 7, "insiders": 7, "calendar": 14, "listings": 14}
 GAP_RUN = 20                 # consecutive missing sessions that count as a source gap, not a thin day
 BIG_MOVE = 0.25              # a daily move this large in the last 60 sessions is listed for a look
 
 
-def price_health(closes: pd.DataFrame, asof: pd.Timestamp | None = None) -> dict:
-    """Per stock: first and last close, whether it is stale, missing sessions in the last 250, long gaps, big moves."""
+def _listing_doc() -> dict | None:
+    from osloquant.dashboard import listings as ls
+
+    return ls.load()
+
+
+def price_health(closes: pd.DataFrame, asof: pd.Timestamp | None = None, listing: dict | None = None) -> dict:
+    """Per stock: first and last close, whether it is stale, missing sessions in the last 250, long gaps, big moves.
+    With the listing periods (D77, ESMA FIRDS; read from the cache when ``listing`` is None) a stretch the share was not
+    listed in Oslo is not a gap: it is listed under ``not_listed`` with the register's reason, and a share that has left
+    every Oslo venue is not «stale»."""
+    from osloquant.dashboard import listings as ls
+
     asof = asof if asof is not None else (closes.index[-1] if len(closes.index) else pd.Timestamp.now().normalize())   # an empty store is not a crash
+    doc = listing if listing is not None else _listing_doc()
     rows = []
     for code in closes.columns:
         s = closes[code]
         first, last = s.first_valid_index(), s.last_valid_index()
         if first is None:
-            rows.append({"code": code, "first": None, "last": None, "stale": True, "missing_250": None, "gaps": [], "big_moves": []})
+            rows.append({"code": code, "first": None, "last": None, "stale": True, "missing_250": None, "gaps": [], "big_moves": [], "not_listed": [], "left": None,
+                         "unregistered": []})
             continue
+        ps = ls.periods_for(code, doc) if doc else None
+        st = ls.stretches(s.dropna().index, ps, asof) if ps is not None else []
+        off = pd.DatetimeIndex(sorted({d for x in st if x["kind"] == "not_listed" for d in x["days"]}))
         span = s.loc[first:last]
-        na = span.isna()
+        na = span.isna() & ~span.index.isin(off)
         runs = []
         if na.any():
             start = None
@@ -49,12 +65,92 @@ def price_health(closes: pd.DataFrame, asof: pd.Timestamp | None = None) -> dict
                         runs.append((f"{start:%Y-%m-%d}", f"{d:%Y-%m-%d}", n))
                     start = None
         recent = s.iloc[-250:]
+        recent_na = recent.isna() & ~recent.index.isin(off)
         chg = s.iloc[-61:].pct_change(fill_method=None)
         big = [(f"{d:%Y-%m-%d}", float(v)) for d, v in chg.items() if v == v and abs(v) >= BIG_MOVE]
-        rows.append({"code": code, "first": f"{first:%Y-%m-%d}", "last": f"{last:%Y-%m-%d}", "stale": last < asof,
-                     "missing_250": int(recent.loc[max(first, recent.index[0]):].isna().sum()), "gaps": runs, "big_moves": big})
+        not_listed = [{"from": f'{x["from"]:%Y-%m-%d}', "to": f'{x["to"]:%Y-%m-%d}', "n": x["n"], "why": x["why"]} for x in st if x["kind"] == "not_listed"]
+        left = next((x["why"] for x in st if x["kind"] == "not_listed" and x["from"] > last), None)     # gone from every Oslo venue
+        rows.append({"code": code, "first": f"{first:%Y-%m-%d}", "last": f"{last:%Y-%m-%d}", "stale": last < asof and left is None,
+                     "missing_250": int(recent_na.loc[max(first, recent.index[0]):].sum()), "gaps": runs, "big_moves": big,
+                     "not_listed": [x for x in not_listed if x["from"] <= f"{last:%Y-%m-%d}"], "left": left,
+                     "unregistered": [{"from": f'{u["from"]:%Y-%m-%d}', "to": f'{u["to"]:%Y-%m-%d}', "n": u["n"]} for u in ls.unregistered(s.dropna().index, ps)]})
     return {"asof": f"{asof:%Y-%m-%d}", "stocks": len(rows), "stale": [r["code"] for r in rows if r["stale"]],
-            "with_gaps": [r["code"] for r in rows if r["gaps"]], "rows": rows}
+            "with_gaps": [r["code"] for r in rows if r["gaps"]], "not_listed": [r["code"] for r in rows if r["not_listed"] or r["left"]],
+            "left": [r["code"] for r in rows if r["left"]], "listing_known": bool(doc), "rows": rows}
+
+
+def listing_health(prices: dict, doc: dict | None = None) -> dict:
+    """The listing periods per universe company (D77): ISINs, periods per venue, the stretches without an Oslo listing
+    (from ``price_health``), and the days with prices that the register no longer covers."""
+    from osloquant.dashboard import listings as ls
+
+    doc = doc if doc is not None else _listing_doc()
+    if not doc:
+        return {"known": False, "rows": [], "unknown": [], "errors": []}
+    items = doc.get("items") or {}
+    by_code = {r["code"]: r for r in prices.get("rows") or []}
+    try:
+        notes = {c: t["note"] for c, t in ls.isin_table().items() if t.get("note")}     # the resource file's words, not last week's copy
+    except Exception:  # noqa: BLE001
+        notes = {}
+    rows = []
+    for code in sorted(set(items) | set(by_code)):
+        it = items.get(code) or {"state": "unknown", "why": "ikke med i FIRDS-cachen (kjør oq dashboard --refresh)", "periods": [], "isins": []}
+        pr = by_code.get(code) or {}
+        rows.append({"code": code, "state": it.get("state"), "isins": it.get("isins") or [], "periods": [ls.period_text(p) for p in it.get("periods") or []],
+                     "n_periods": len(it.get("periods") or []), "not_listed": pr.get("not_listed") or [], "left": pr.get("left"),
+                     "unregistered": pr.get("unregistered") or [], "note": (notes.get(code) or it.get("note") or "").rstrip("."), "by_lei": it.get("by_lei") or [],
+                     "why": it.get("why") or "", "isin_source": it.get("isin_source") or "", "found": it.get("found") or ""})
+    return {"known": True, "fetched_at": doc.get("fetched_at"), "rows": rows, "unknown": [r["code"] for r in rows if r["state"] != "ok"],
+            "errors": doc.get("errors") or [], "url": doc.get("url") or ls.FIRDS_PAGE, "terms": doc.get("terms") or ls.TERMS}
+
+
+def listing_html(lh: dict) -> str:
+    from osloquant.dashboard import listings as ls
+    from osloquant.dashboard.render import E, link
+
+    if not lh.get("known"):
+        return ('<div class="card" id="noteringer"><h3>Noteringsperioder i Oslo (ESMA FIRDS)</h3><p class="empty">Ikke hentet ennå. '
+                '<code>oq dashboard --refresh</code> henter dem (høyst én gang i uken). Til da regnes hvert hull i kursene som et hull.</p></div>')
+
+    def stretch(x: dict) -> str:
+        return f'{dato(x["from"])} – {dato(x["to"])} ({x["n"]} børsdager)'
+
+    def row(r: dict) -> str:
+        nl = "; ".join(stretch(x) for x in r["not_listed"]) + (f'{"; " if r["not_listed"] else ""}avnotert: {r["left"]}' if r["left"] else "")
+        notes = [r["note"]] if r["note"] else []
+        if r["by_lei"]:
+            notes.append(f'funnet via samme LEI i FIRDS: {", ".join(r["by_lei"])}')
+        if r["unregistered"]:
+            notes.append("Kurser uten Oslo-post i FIRDS: " + "; ".join(stretch(u) for u in r["unregistered"])
+                         + " – aksjen handlet, men registeret viser ikke lenger posten for den tiden")
+        if r["state"] != "ok":
+            notes.append(f'ukjent: {r["why"]}')
+        per = "<br>".join(E(p) for p in r["periods"]) or "ukjent"
+        notes = [n[:1].upper() + n[1:] for n in notes]
+        return (f'<tr><td>{link(r["code"])}</td><td class="l">{E(", ".join(r["isins"]) or "ukjent")}</td><td class="l" style="white-space:normal">{per}</td>'
+                f'<td class="l" style="white-space:normal">{E(nl) or "–"}</td><td class="l" style="white-space:normal">{E(". ".join(notes)) or ""}</td></tr>')
+
+    head = ('<table class="odds"><thead><tr><th>Aksje</th><th class="l">ISIN</th><th class="l">Perioder (markedsplass, første og siste handelsdag)</th>'
+            '<th class="l">Ikke notert i Oslo midt i kurshistorikken</th><th class="l">Merknad</th></tr></thead><tbody>')
+    rows = lh["rows"]
+    notable = [r for r in rows if r["not_listed"] or r["left"] or r["unregistered"] or r["state"] != "ok" or r["n_periods"] > 1]
+    n_ok = sum(r["state"] == "ok" for r in rows)
+    gaps = [r["code"] for r in rows if r["not_listed"] or r["left"]]
+    lead = (f'<p>{n_ok} av {len(rows)} selskaper har kjente perioder'
+            + (f'; <b>ukjent</b> for {E(", ".join(lh["unknown"]))}' if lh["unknown"] else "") + '. '
+            + (f'{len(gaps)} har en strekning uten notering i Oslo midt i kurshistorikken ({E(", ".join(gaps))}): den regnes ikke som et hull i dataene.' if gaps
+               else 'Ingen har en strekning uten notering i Oslo midt i kurshistorikken.') + '</p>')
+    table = (head + "".join(row(r) for r in notable) + '</tbody></table>') if notable else ""
+    every = f'<details><summary>Alle {len(rows)} selskaper</summary>{head}{"".join(row(r) for r in rows)}</tbody></table></details>'
+    errs = f'<div class="err">Siste henting: {E("; ".join(lh["errors"]))}</div>' if lh["errors"] else ""
+    return (f'<div class="card" id="noteringer"><h3>Noteringsperioder i Oslo (ESMA FIRDS)</h3>{lead}{errs}{table}{every}'
+            f'<div class="src">{E(ls.ATTRIBUTION)}: <a href="{E(lh["url"])}" target="_blank" rel="noopener">registeret</a>, '
+            f'<a href="{E(lh["terms"])}" target="_blank" rel="noopener">vilkår</a>, hentet {E(_fmt_dt(lh.get("fetched_at")))}. '
+            'ISIN-ene er slått opp i FIRDS på selskapsnavn (resources/listing_isins.yaml, med kilde per selskap). '
+            'Et hull i kursene der registeret ikke har noen Oslo-notering, og en notering starter rett etter (eller slutter rett før), er «ikke notert i Oslo» og ikke en datafeil. '
+            'Et hull mens aksjen var notert er fortsatt et hull. FIRDS har bare poster fra 2018, og en ny post for samme ISIN og markedsplass erstatter den gamle i søket: '
+            'der registeret er taust, regnes et hull fortsatt som et hull.</div></div>')
 
 
 def feed_health(now: datetime | None = None) -> list[dict]:
@@ -270,9 +366,11 @@ def case_health(cases, closes: pd.DataFrame | None = None, today: pd.Timestamp |
 
 
 def overview(closes: pd.DataFrame, cases, asof: pd.Timestamp | None = None) -> dict:
-    return {"prices": price_health(closes, asof), "feeds": feed_health(), "reports": report_health(cases), "log": log_health(), "cases": case_health(cases, closes),
+    doc = _listing_doc()
+    prices = price_health(closes, asof, doc)
+    return {"prices": prices, "listings": listing_health(prices, doc), "feeds": feed_health(), "reports": report_health(cases), "log": log_health(), "cases": case_health(cases, closes),
             "store": store_health(), "testdata": testdata_health(), "dividends": dividend_audit_cached(), "sources": _sources(),
-            "corporate": fd.corporate_events(), "cross": _cross(),
+            "corporate": fd.corporate_events(), "cross": _cross(), "checks": _checks(),
             "generated": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")}
 
 
@@ -354,6 +452,16 @@ def _cross() -> list[dict]:
         return []
 
 
+def _checks() -> dict:
+    """The cached cross-checks against NewsWeb and Brønnøysund (D78); the page only reads the cache."""
+    from osloquant.dashboard import crosscheck as ck
+
+    try:
+        return ck.overview()
+    except Exception:  # noqa: BLE001 – an unreadable cache must not take the page down
+        return {}
+
+
 def _sources() -> list[dict]:
     from osloquant.dashboard import sources as src
 
@@ -372,9 +480,15 @@ def problems(ov: dict) -> list[str]:
 
     out = src.problem_lines(ov.get("sources") or [])
     out += src.cross_lines(ov.get("cross") or [])
+    from osloquant.dashboard import crosscheck as ck
+
+    out += ck.problem_lines(ov.get("checks") or {})
     corp = corporate_lines(ov.get("corporate") or [])
     if corp:
         out.append("selskapshendelser siste 14 dager – universet og kursene bør sjekkes: " + "; ".join(corp[:6]))
+    lh = ov.get("listings") or {}
+    if lh.get("known") and lh.get("unknown"):
+        out.append(f"noteringsperiodene (ESMA FIRDS) er ukjent for {', '.join(lh['unknown'])}: et hull i kursene der regnes som et hull")
     p = ov["prices"]
     if p["stale"] and not any(s["key"] == "prices_adj" and s["state"] in ("stale", "partial") for s in ov.get("sources") or []):
         out.append(f"{len(p['stale'])} aksjer uten sluttkurs {dato(p['asof'])}: {', '.join(p['stale'][:8])}")
@@ -408,6 +522,20 @@ def _fmt_dt(s: str | None) -> str:
     return stempel(s) if s else "–"
 
 
+def _not_listed_cell(r: dict) -> str:
+    from osloquant.dashboard.render import E
+
+    xs = r.get("not_listed") or []
+    why = "; ".join(x["why"] for x in xs) or (r.get("left") or "")
+    txt = "; ".join(f'{x["from"]}→{x["to"]} ({x["n"]})' for x in xs) + (" avnotert" if r.get("left") else "")
+    return f'<td style="white-space:normal" title="{E(why)}">{E(txt)}</td>'
+
+
+def _not_listed_head(pr: dict) -> str:
+    n = len(pr.get("not_listed") or [])
+    return f", {n} med periode uten Oslo-notering" if n else ""
+
+
 def page_html(ov: dict) -> str:
     from osloquant.dashboard.render import E, link, page, pct
 
@@ -424,13 +552,17 @@ def page_html(ov: dict) -> str:
         f'<tr><td>{link(r["code"])}</td><td>{E(str(r["first"]))}</td><td class="{"k" if r["stale"] else ""}">{E(str(r["last"]))}{" (stale)" if r["stale"] else ""}</td>'
         f'<td>{r["missing_250"] if r["missing_250"] is not None else "–"}</td>'
         f'<td style="white-space:normal">{"; ".join(f"{a}→{b} ({n})" for a, b, n in r["gaps"]) or ""}</td>'
-        f'<td style="white-space:normal">{"; ".join(f"{d} {v * 100:+.0f}%" for d, v in r["big_moves"]) or ""}</td></tr>'
-        for r in pr["rows"] if r["stale"] or r["missing_250"] or r["gaps"] or r["big_moves"])
-    prices = (f'<div class="card"><h3>Kurser: {pr["stocks"]} aksjer, {len(pr["stale"])} uten siste sluttkurs, {len(pr["with_gaps"])} med lange hull</h3>'
+        f'<td style="white-space:normal">{"; ".join(f"{d} {v * 100:+.0f}%" for d, v in r["big_moves"]) or ""}</td>'
+        f'{_not_listed_cell(r)}</tr>'
+        for r in pr["rows"] if r["stale"] or r["missing_250"] or r["gaps"] or r["big_moves"] or r.get("not_listed") or r.get("left"))
+    prices = (f'<div class="card"><h3>Kurser: {pr["stocks"]} aksjer, {len(pr["stale"])} uten siste sluttkurs, {len(pr["with_gaps"])} med lange hull'
+              f'{_not_listed_head(pr)}</h3>'
               '<table class="odds"><thead><tr><th>Aksje</th><th>Første</th><th>Siste</th><th>Mangler av siste 250</th><th>Hull ≥ 20 økter (fra→til, n)</th>'
-              f'<th>Dagsbevegelser ≥ 25 % siste 60 økter</th></tr></thead><tbody>{rows or "<tr><td colspan=6 class=empty>none</td></tr>"}</tbody></table>'
-              '<div class="src">Bare aksjer med noe å melde vises. Et hull er økter der andre aksjer handlet. Store bevegelser er ikke feil i seg selv – '
-              'de er listet så de kan sjekkes mot en annen kilde.</div></div>')
+              '<th>Dagsbevegelser ≥ 25 % siste 60 økter</th><th>Ikke notert i Oslo (ESMA FIRDS; fra→til, n)</th></tr></thead>'
+              f'<tbody>{rows or "<tr><td colspan=7 class=empty>ingen</td></tr>"}</tbody></table>'
+              '<div class="src">Bare aksjer med noe å melde vises. Et hull er økter der andre aksjer handlet mens aksjen var notert (eller der registeret ikke sier noe). '
+              'Dager aksjen ikke var notert på en Oslo-markedsplass ifølge ESMA FIRDS står i siste kolonne og telles ikke som hull eller manglende kurser. '
+              'Store bevegelser er ikke feil i seg selv – de er listet så de kan sjekkes mot en annen kilde.</div></div>')
     fe = "".join(f'<tr><td>{E(f["feed"])}</td><td class="{"k" if f["status"] != "ok" else ""}">{E(f["status"])}</td><td>{E(_fmt_dt(f["fetched_at"]))}</td>'
                  f'<td>{"–" if f["age_days"] is None else f["age_days"]}</td><td>{f["limit_days"]}</td><td>{"–" if f["items"] is None else f["items"]}</td><td class="src">{E(str(f.get("error") or ""))}</td></tr>'
                  for f in ov["feeds"])
@@ -481,8 +613,10 @@ def page_html(ov: dict) -> str:
                 + ("".join(f'<div class="err">{E(x)}</div>' for x in lg["problems"]) if lg["problems"] else "") + '</div>'
                 f'<div class="card"><h3>Frosne testdata</h3><p>{"finnes" if ov["testdata"]["present"] else "<b>mangler</b>"} – {E(ov["testdata"]["path"])}, kurser til {E(ov["testdata"]["frozen_to"])}; '
                 f'{len(ov["testdata"]["files"])} filer.</p><div class="src">De deterministiske testene (odds, intervaller, innsidestudien, SATS-rapportene) kjører på denne kopien og hopper over uten den.</div></div></div>')
+    from osloquant.dashboard import crosscheck as ck
     from osloquant.dashboard import sources as src
 
     kilder = src.table_html(ov["sources"]) if ov.get("sources") else store + feeds
-    return page("Datahelse", "/health", head + kilder + (src.cross_html(ov["cross"]) if ov.get("cross") else "") + corporate_html(ov.get("corporate") or []) + cases_html + prices + reports + f'<div class="card"><h3>Utbytter: Yahoo mot NewsWeb</h3>{div}</div>' + log_card
+    checks = ck.block_html(ov["checks"]) if "checks" in ov else ""
+    return page("Datahelse", "/health", head + kilder + (src.cross_html(ov["cross"]) if ov.get("cross") else "") + checks + corporate_html(ov.get("corporate") or []) + cases_html + prices + listing_html(ov.get("listings") or {}) + reports + f'<div class="card"><h3>Utbytter: Yahoo mot NewsWeb</h3>{div}</div>' + log_card
                 )
