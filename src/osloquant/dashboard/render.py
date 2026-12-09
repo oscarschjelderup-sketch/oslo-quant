@@ -341,7 +341,8 @@ def heat(v):
 def page(title: str, active: str, body: str, generated: datetime | None = None, static: bool = False) -> str:
     nav = nav_html(active)
     search = '' if static else '<form action="/go" method="get"><input name="code" placeholder="Ticker (MOWI)"></form>'
-    plotly = '' if static else '<script src="/static/plotly.min.js"></script>' + PLOTLY_LOCALE
+    # the 4.8 MB library only where a chart is drawn: a page without one opens without parsing it (D76)
+    plotly = '' if static or "Plotly" not in body else '<script src="/static/plotly.min.js"></script>' + PLOTLY_LOCALE
     icon = '' if static else '<link rel="icon" href="/favicon.ico">'
     note = ('<div class="src">Statisk kopi skrevet av kveldsoppgaven. Det levende dashbordet: <code>oq dashboard</code> → '
             '<a href="http://127.0.0.1:8060/">http://127.0.0.1:8060/</a></div>') if static else ''

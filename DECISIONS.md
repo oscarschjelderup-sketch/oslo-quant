@@ -1349,3 +1349,29 @@ each stock, not in a separate window.
   failed gate) is stored under the normal name and marked «utkast», and the viewer says so above the page.
 - **Private cases** stay private: a report folder outside the repository (the Outlet case) can be imported by
   pointing at the folder; the files land only in the private home.
+
+## D76. Faster pages: kept until the data changes, built before the first click
+
+Asked for on 9 Dec 2026: «det går litt tregt». Measured on the real home before the change: a stock page took 0.6 s on
+the server and 1.3 s until the browser had it (0.6 s of that the browser parsing Plotly, 4.8 MB, on every page); the
+front page 0.5 s, cold 2 s.
+
+- **Where the time went.** Every click rebuilt everything: the signal indicators and channel fits for all stocks
+  (0.2–0.3 s), the news mention search over every headline (0.5 s on the front page), a database query per page for the
+  newest bar (55 ms × 4), and Plotly loaded on pages that draw no Plotly chart.
+- **Pages kept until the data changes** (`dashboard/speed.py`). A fingerprint of the private home – the price store,
+  the feeds, the research book, the judgement log, the cases and reports, the desk and the chief – plus today's date.
+  A rendered page is served again while the fingerprint is the same, for at most 30 minutes; any posted form empties
+  the cache; `?fresh=1` skips it. Not cached: the front page (a visit marks signals seen), redirects and files. The
+  front page's own state file is left out of the fingerprint, or every visit to «I dag» would empty the cache.
+- **Slow computations kept per key.** The signal scan per snapshot and odds file; the news ranking per feed files,
+  codes and a ten-minute window; the newest bar per price-file stamp.
+- **Built before the first click.** At start, and again whenever the fingerprint changes (checked every five minutes),
+  a background thread builds the overview pages and the stock page of every company in the research book, on the
+  watchlist or with a published report.
+- **Plotly only where a chart is drawn.** The library is included only when the page's body calls Plotly.
+- **Result** (same machine, real home): a page seen before 3 ms instead of 0.4–0.7 s; a warmed stock page on its first
+  click about the same; the front page 0.25 s instead of 0.5 s. The test suite switches the cache off (its fixtures
+  change data without touching files); `tests/test_fart.py` tests the cache, the memo, the warming and Plotly.
+- **On the way.** Two desk tests used the wall clock for the page's run while their fixture is dated 4 Nov 2026; on
+  9 Dec the fixture's events had passed. They now run on the fixture's day.
