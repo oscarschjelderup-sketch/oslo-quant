@@ -1533,3 +1533,22 @@ are taken by two parallel branches.)
 - **Terms.** Equinor, Telenor, Gjensidige, Hydro and BW Energy allow personal, non-commercial use; DNB forbids
   unauthorised use and asks that reuse name DNB; Yara forbids commercial use. All of it is read for one private
   dashboard and stored only in the private home, never in git; the parsed numbers are shown with their source.
+
+## D80. Foreign-currency dividends at the rate of their ex-date
+
+Oscar's decision of 9 Dec 2026, after the dividend check (D78) found that Yahoo converted every USD dividend of a
+company at one rate (about 9.82 NOK/USD) instead of the rate on each ex-date: −13 % to +6 % against Norges Bank for
+OET, BWLPG, BWO, FRO, HAFNI, SNI and WAWI. Rule 0 (D64) could not see it, because Yahoo's own adjustment uses the same
+converted amount.
+
+- **Rule 0b** (`cleaning.fix_dividend_rates`, after rule 0): where the dividend check holds the issuer's own ex-date
+  notice in another currency than NOK, Norges Bank's rate on the ex-date, Yahoo's amount differs by more than the
+  check's 2 %, and Yahoo's implied rate lies within 25 % of Norges Bank's (a difference of rate, not of amount), the
+  dividend becomes the notice's amount at that rate and the adjusted closes before the ex-date are rescaled so the
+  step on the ex-date matches. A NOK-declared dividend, an unmatched one or a different amount is left alone and stays
+  a flag on the data-health page.
+- **Where the corrections come from:** `feeds/check_dividends.json`, written by the weekly `oq data check`. The
+  recorder reads it once per run; without it the rule does nothing. The stocks it touched were recorded again with
+  `--force` on 9 Dec 2026 so the stored history follows the rule; the weekly run keeps it so.
+- **The weekly task** is registered again on the new PC (Sunday 18:00) and now has an hour, not twenty minutes: it
+  records the statements, runs both checks and writes the summary.

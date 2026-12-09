@@ -9,6 +9,13 @@ Each rule fixes one fault that was found in the data and can be recognised from 
    own factor step; when the reported amount is larger by a factor that matches a currency rate, the dividend is
    that amount in that currency, converted at the rate before the ex-date, and the adjusted prices are rescaled
    (``fix_foreign_dividends``). It runs first, because rule 1 reads the dividend amount.
+0b. *Dividend in another currency at the wrong rate* (D80). The dividend check (D78) found that Yahoo converts every
+   USD dividend of a company at one rate (about 9.82 in Dec 2026) instead of the rate on each ex-date, so the NOK
+   amount and the adjustment are off by up to 13 %. Rule: where the check holds the issuer's own ex-date notice (amount
+   and currency, NewsWeb) and Norges Bank's rate on the ex-date, and Yahoo's amount differs by more than 2 % only
+   because of the rate, the dividend becomes the notice's amount at that rate and the adjusted prices before it are
+   rescaled (``fix_dividend_rates``). A NOK-declared dividend, an unmatched one, or one whose difference is not a
+   currency rate is left alone.
 1. *Dividend booked a day early.* On the last day before a stock goes ex-dividend, Yahoo often reports the
    close with the dividend already taken off, although the high and low of that day are not. The close then
    lies below the day's low by exactly the dividend, and the adjusted series shows a drop one day and a jump
@@ -102,6 +109,68 @@ def fix_foreign_dividends(history: pd.DataFrame, fx: dict[str, pd.Series] | None
     return df, fixed
 
 
+#: Yahoo's rate must lie this close to Norges Bank's for a difference to count as a rate, not a wrong amount
+RATE_BAND = 0.25
+
+
+def dividend_corrections(doc: dict | None = None) -> dict[str, dict[str, dict]]:
+    """Code -> Yahoo's ex-date -> the corrected dividend, from the dividend check's cache (``feeds/check_dividends.json``).
+    Only rows where Yahoo and the issuer's notice are the same dividend, the notice is in another currency than NOK,
+    Norges Bank has a rate on the ex-date, the amounts differ by more than the check's tolerance, and Yahoo's implied
+    rate is within ``RATE_BAND`` of Norges Bank's – a difference of rate, not of amount."""
+    if doc is None:
+        try:
+            import json
+
+            from osloquant import judgements as jg
+
+            doc = json.loads((jg.home() / "feeds" / "check_dividends.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+    out: dict[str, dict[str, dict]] = {}
+    for r in (doc or {}).get("items") or []:
+        n, y, rate = r.get("notice") or {}, r.get("yahoo") or {}, r.get("rate") or {}
+        if not (n and y and rate and r.get("nw_nok") and "ulikt beløp" in (r.get("issues") or [])):
+            continue
+        if n.get("currency") in (None, "NOK") or not rate.get("value") or not r.get("implied_rate"):
+            continue
+        if abs(float(r["implied_rate"]) / float(rate["value"]) - 1) > RATE_BAND:
+            continue
+        out.setdefault(r["code"], {})[str(y["date"])[:10]] = {
+            "nok": float(r["nw_nok"]), "amount": n.get("amount"), "currency": n.get("currency"), "rate": rate["value"],
+            "rate_date": rate.get("date"), "yahoo": float(y["amount"]), "notice": n.get("url") or n.get("id")}
+    return out
+
+
+def fix_dividend_rates(history: pd.DataFrame, corrections: dict[str, dict] | None) -> tuple[pd.DataFrame, int]:
+    """Rule 0b. ``corrections`` maps an ex-date (YYYY-MM-DD) to ``{"nok": ...}`` for this symbol. The dividend becomes
+    that amount and the adjusted closes before the ex-date are rescaled so the step on the ex-date matches it."""
+    if history.empty or not corrections or "dividend" not in history.columns or "adj_close" not in history.columns:
+        return history, 0
+    df = history.sort_values("timestamp").reset_index(drop=True).copy()
+    close = df["close"].to_numpy(dtype=float)
+    scale = np.ones(len(df))
+    fixed = 0
+    for i in df.index[df["dividend"].fillna(0) > 0]:
+        c = corrections.get(f"{pd.Timestamp(df.at[i, 'timestamp']):%Y-%m-%d}")
+        if not c or i == 0 or not close[i - 1] > 0:
+            continue
+        factor = (df["adj_close"] / df["close"]).to_numpy(dtype=float) * scale
+        if not factor[i] > 0:
+            continue
+        old_step = factor[i - 1] / factor[i]                       # the adjustment applied today, after rules 0 and earlier fixes
+        new_step = 1 - c["nok"] / close[i - 1]
+        if not 0 < new_step < 1 or not old_step > 0:
+            continue
+        scale[:i] *= new_step / old_step
+        df.at[i, "dividend"] = c["nok"]
+        fixed += 1
+    if not fixed:
+        return history, 0
+    df["adj_close"] = df["adj_close"] * scale
+    return df, fixed
+
+
 def fx_rates() -> dict[str, pd.Series]:
     """NOK per USD, EUR and DKK by date, from the store's own currency table (Yahoo). Empty when the table is."""
     try:
@@ -120,12 +189,15 @@ def fx_rates() -> dict[str, pd.Series]:
     return out
 
 
-def clean_history(history: pd.DataFrame, drop_untraded: bool = True, fx: dict[str, pd.Series] | None = None) -> tuple[pd.DataFrame, dict[str, int]]:
-    """Apply rules 0 to 5 to one symbol's history. Returns the cleaned frame and how often each rule fired."""
-    counts = {"foreign_dividend": 0, "dividend_close": 0, "open": 0, "range": 0, "spike": 0, "untraded": 0}
+def clean_history(history: pd.DataFrame, drop_untraded: bool = True, fx: dict[str, pd.Series] | None = None,
+                  dividend_rates: dict[str, dict] | None = None) -> tuple[pd.DataFrame, dict[str, int]]:
+    """Apply rules 0 to 5 to one symbol's history (``dividend_rates``: rule 0b's corrections for this symbol).
+    Returns the cleaned frame and how often each rule fired."""
+    counts = {"foreign_dividend": 0, "dividend_rate": 0, "dividend_close": 0, "open": 0, "range": 0, "spike": 0, "untraded": 0}
     if history.empty:
         return history, counts
     history, counts["foreign_dividend"] = fix_foreign_dividends(history, fx)
+    history, counts["dividend_rate"] = fix_dividend_rates(history, dividend_rates)
     df = history.sort_values("timestamp").reset_index(drop=True).copy()
 
     if "dividend" in df.columns:
