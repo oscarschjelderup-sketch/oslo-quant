@@ -124,6 +124,8 @@ table.stm td:first-child { font-weight:500; } table.stm th { white-space:nowrap;
 .pc-sub { color:var(--muted); font-size:12px; margin:0 0 4px; }
 .pc-sub .delayed, .pc .delayed { display:inline-block; font-size:10px; font-weight:700; letter-spacing:0.3px; text-transform:uppercase; color:var(--gold); background:var(--gold-bg); border-radius:3px; padding:0 5px; }
 .pc-lines { font-size:12.5px; margin:0 0 6px; cursor:help; }
+.pc-bands { font-size:12px; margin:0 0 6px; color:var(--text); } .pc-bands .sw { display:inline-block; width:14px; height:11px; vertical-align:-1px; margin-right:4px; background:rgba(138,150,160,0.35); border-radius:2px; }
+.pc-bands .dash { display:inline-block; width:16px; height:0; vertical-align:3px; margin:0 4px 0 8px; border-top:2px dashed #6b7781; }
 .pc-tools { display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; margin:4px 0 6px; }
 .pc-tools .grp { display:inline-flex; gap:3px; align-items:center; flex-wrap:wrap; }
 .pc-tools .lbl { color:var(--muted); font-size:11.5px; margin-right:3px; }

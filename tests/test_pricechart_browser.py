@@ -290,3 +290,36 @@ def test_visual_stock_page_tab(chrome, live, tab):
         _compare(f"aksjeside-panel-{tab}", p.grid(png, 48), png)
     finally:
         p.close()
+
+
+# ------------------------------------------------------------------------------------------------ not listed in Oslo (D77)
+def test_a_stretch_without_an_oslo_listing_gets_room_a_band_and_its_own_hover_text(chrome, live):
+    from osloquant.dashboard import feeds as fd
+    from osloquant.dashboard import listings as ls
+
+    base, snap = live
+    close = snap.panel["close"]
+    gap = (close.index >= "2023-03-01") & (close.index <= "2023-06-30")
+    for k in snap.panel:
+        snap.panel[k].loc[gap, "AAA"] = np.nan
+    recs = ls.records([{"isin": "NO0000000001", "mic": "XOSL", "lei": "L", "gnr_cfi_code": "ESVUFR", "mrkt_trdng_start_date": "2021-03-01T00:01:00Z",
+                        "mrkt_trdng_trmination_date": "2023-02-28T23:59:59Z"},
+                       {"isin": "NO0000000001", "mic": "MERK", "lei": "L", "gnr_cfi_code": "ESVUFR", "mrkt_trdng_start_date": "2023-07-03T00:01:00Z"}])
+    fd.write(ls.FEED, {"items": ls.build({"AAA": {"isins": ["NO0000000001"], "source": "t", "found": "", "note": ""}}, ["AAA"], recs, recs)})
+    p = _open(chrome, f"{base}/aksje/AAA")
+    try:
+        d = _data(p)
+        assert len(d["bands"]) == 1 and d["bands"][0]["from"] == "2023-03-01" and d["subst"] is None
+        assert p.eval("PriceChart.period('maks') && 1") == 1
+        s = _state(p)
+        assert s["bands"] == 1 and s["gapDays"] == len(d["bands"][0]["t"]) and s["from"] == d["t"][0] and s["to"] == d["t"][-1]
+        assert s["logical"]["to"] == pytest.approx(s["n"] + s["gapDays"] - 0.5, abs=0.01)
+        x = p.eval("PriceChart.chart.timeScale().timeToCoordinate('2023-05-02')")
+        box = p.rect("#chart-price")
+        p.mouse(box["x"] + x, box["y"] + 120)
+        tip = p.eval("document.querySelector('.pc-tip').innerText")
+        assert "Ikke notert i Oslo 1. mars 2023" in tip and "ESMA FIRDS" in tip
+        assert "Grått felt: ikke notert i Oslo" in p.eval("document.querySelector('.pc-bands').textContent")
+        assert p.errors() == []
+    finally:
+        p.close()

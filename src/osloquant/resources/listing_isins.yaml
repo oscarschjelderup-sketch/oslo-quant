@@ -1,0 +1,98 @@
+# ISINs of the universe's shares (resources/universe.yaml), for the listing periods from ESMA FIRDS (D77).
+#
+# Found on 9 Dec 2026 by searching FIRDS (https://registers.esma.europa.eu, the public instrument register) for each
+# company's name among the equity instruments on the three Oslo venues (XOSL Oslo Børs, XOAS Euronext Expand, MERK
+# Euronext Growth Oslo), and checked against the issuer's LEI in the same records. One request for all Oslo equity
+# records; nothing was guessed. A code without an entry here is «ukjent» on the pages until its ISIN is added.
+#
+# isins: the share line Yahoo's <code>.OL quotes, newest first. Older ISINs of the same line (a new ISIN after a
+#        redomiciliation, a reverse split or a merger into a new parent) are listed when FIRDS has them, so the
+#        periods join up. Temporary lines for new shares, and the other share class of a company with A and B shares,
+#        are left out and said so in `note`.
+# source: where the ISIN came from. `found` is the day it was looked up.
+# substitute: (optional) a line on another exchange the price chart may show, clearly labelled, for a stretch when the
+#        company was not listed in Oslo. Chart only: never written into the price store, never used by signals.
+
+defaults:
+  source: "ESMA FIRDS, søk på selskapsnavn blant aksjene på XOSL, XOAS og MERK"
+  found: "2026-12-09"
+
+codes:
+  EQNR: {isins: [NO0010096985]}
+  AKRBP: {isins: [NO0010345853]}
+  VAR: {isins: [NO0011202772]}
+  DNO: {isins: [NO0003921009]}
+  OKEA: {isins: [NO0010816895]}
+  PEN: {isins: [NO0010564701]}
+  BWE: {isins: [BMG0702P1086]}
+  SUBC: {isins: [LU0075646355]}
+  TGS: {isins: [NO0003078800]}
+  AKSO: {isins: [NO0010716582]}
+  ODL: {isins: [BMG671801022]}
+  BORR:
+    isins: [BMG1466R1732, BMG1466R2078, BMG1466R1088, BMG575071086]
+    note: "Fire ISIN-er for samme utsteder (samme LEI). BMG1466R1245 (MERK fra 11. okt. til 19. okt. 2017, egen linje for nye aksjer) er utelatt"
+    substitute: {symbol: BORR, venue: NYSE, currency: USD}
+  SOFF: {isins: [NO0003080608]}
+  DOFG:
+    isins: [NO0012851874]
+    note: "DOF Group ASA (fra 22. juni 2023). Gamle DOF ASA (NO0010070063, annen LEI) er et annet selskap og er utelatt"
+  BWO: {isins: [BMG1738J1247]}
+  ARCH: {isins: [BMG0451H2087, BMG0451H1170]}
+  FRO: {isins: [CY0200352116, BMG3682E1921]}
+  HAFNI: {isins: [SGXZ53070850, BMG4233B1090]}
+  OET: {isins: [MHY641771016]}
+  BWLPG: {isins: [SGXZ69436764, BMG173841013]}
+  ODF:
+    isins: [NO0003399909]
+    note: "A-aksjen (ODF). B-aksjen NO0003399917 (ODFB) er en annen linje og er utelatt"
+  SNI: {isins: [BMG850801025]}
+  WAWI: {isins: [NO0010571680]}
+  HAUTO: {isins: [NO0011082075]}
+  MPCC:
+    isins: [NO0010791353]
+    note: "NO0010816002 (MERK fra 19. feb. til 19. april 2018, egen linje for nye aksjer) er utelatt"
+  WWI:
+    isins: [NO0010571698]
+    note: "A-aksjen (WWI). B-aksjen NO0010576010 (WWIB) er en annen linje og er utelatt"
+  MOWI: {isins: [NO0003054108]}
+  SALM: {isins: [NO0010310956]}
+  LSG: {isins: [NO0003096208]}
+  BAKKA: {isins: [FO0000000179]}
+  AUSS: {isins: [NO0010073489]}
+  GSF: {isins: [NO0010365521]}
+  DNB:
+    isins: [NO0010161896, NO0010031479]
+    note: "FIRDS: DNB (NO0010031479) avsluttet 1. juli 2021, DNB BANK ASA (NO0010161896, ny LEI) startet 2. juli 2021"
+  STB: {isins: [NO0003053605]}
+  GJF: {isins: [NO0010582521]}
+  MING: {isins: [NO0006390301]}
+  NONG: {isins: [NO0006000801]}
+  SB1NO: {isins: [NO0010631567]}
+  PROT: {isins: [NO0010209331]}
+  KIT: {isins: [NO0003079709]}
+  NHY: {isins: [NO0005052605]}
+  YAR: {isins: [NO0010208051]}
+  ELK: {isins: [NO0010816093]}
+  BRG: {isins: [NO0010657505]}
+  KOG: {isins: [NO0013536151, NO0003043309]}
+  TOM: {isins: [NO0012470089, NO0005668905]}
+  VEI: {isins: [NO0005806802]}
+  AFG: {isins: [NO0003078107]}
+  HEX: {isins: [NO0003067902]}
+  ORK: {isins: [NO0003733800]}
+  TEL: {isins: [NO0010063308]}
+  EPR: {isins: [NO0010735343]}
+  KID: {isins: [NO0010743545]}
+  SATS: {isins: [NO0010863285]}
+  OUTLT: {isins: [NO0013757500]}
+  NAS: {isins: [NO0010196140]}
+  ENTRA: {isins: [NO0010716418]}
+  NOD: {isins: [NO0003055501]}
+  ATEA: {isins: [NO0004822503]}
+  BOUV: {isins: [NO0010360266]}
+  AUTO: {isins: [BMG0670A1099]}
+  NEL: {isins: [NO0010081235]}
+  SCATC: {isins: [NO0010715139]}
+  AKER: {isins: [NO0010234552]}
+  BONHR: {isins: [NO0003110603]}
