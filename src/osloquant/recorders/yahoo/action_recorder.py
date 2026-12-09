@@ -9,7 +9,7 @@ from osloquant.contract.schema import EntityRef
 from osloquant.domain.actions import StockAction
 from osloquant.domain.meta import Stock
 from osloquant.recorders.yahoo import client
-from osloquant.recorders.yahoo.cleaning import fix_foreign_dividends, fx_rates
+from osloquant.recorders.yahoo.cleaning import dividend_corrections, fix_dividend_rates, fix_foreign_dividends, fx_rates
 
 
 def to_actions(history: pd.DataFrame) -> pd.DataFrame:
@@ -38,8 +38,14 @@ class YahooStockActionRecorder(TimeSeriesRecorder):
     #: currency rates for a dividend paid in another currency (cleaning rule 0), read once per run
     _fx: dict | None = None
 
+    #: rule 0b's corrections from the dividend check (D80), read once per run – the same as the bar recorders use
+    _div_rates: dict | None = None
+
     def record(self, entity: EntityRef, start: pd.Timestamp, end: pd.Timestamp | None) -> pd.DataFrame:
         if self._fx is None:
             self._fx = fx_rates()
+        if self._div_rates is None:
+            self._div_rates = dividend_corrections()
         history, _ = fix_foreign_dividends(client.fetch_history(entity.symbol, start, end), self._fx)
+        history, _ = fix_dividend_rates(history, self._div_rates.get(entity.code))
         return to_actions(history)

@@ -50,3 +50,15 @@ def test_clean_history_counts_the_rule():
     assert counts["dividend_rate"] == 1
     _, none = clean_history(_history(3.339))
     assert none["dividend_rate"] == 0
+
+
+def test_the_dividend_table_gets_the_same_correction_as_the_prices(monkeypatch):
+    from osloquant.contract.schema import EntityRef
+    from osloquant.recorders.yahoo import action_recorder as ar
+    from osloquant.recorders.yahoo import client
+
+    monkeypatch.setattr(client, "fetch_history", lambda symbol, start, end=None: _history(3.339))
+    rec = ar.YahooStockActionRecorder.__new__(ar.YahooStockActionRecorder)
+    rec._fx, rec._div_rates = {}, {"FRO": {"2024-12-10": {"nok": 3.789}}}
+    out = rec.record(EntityRef("stock_ol_FRO", "stock", "ol", "FRO", symbol="FRO.OL"), pd.Timestamp("2024-12-01"), None)
+    assert list(out["dividend"]) == [3.789]
