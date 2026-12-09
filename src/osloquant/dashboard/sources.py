@@ -35,10 +35,11 @@ class Source:
     key: str
     name: str                # what a person calls it
     origin: str              # where it comes from
-    kind: str                # "table" (the store) or "feed" (a cache file)
+    kind: str                # "table" (the store), "feed" (a cache file), "estimates" (a cache file fetched per company when due, D79)
     cadence: str             # "daily" or "weekly"
     affects: str             # the numbers that lean on it
     ref: str                 # the schema name or the feed name
+    terms: str = ""          # what the source's terms allow, where it matters for how it is read (D79)
 
 
 SOURCES: tuple[Source, ...] = (
@@ -59,7 +60,13 @@ SOURCES: tuple[Source, ...] = (
            "makrostripen, makrosiden og følsomheten per aksje", "macro"),
     Source("ratepath", "Rentebanen", "Norges Banks pengepolitiske rapporter, skrevet av for hånd", "file", "report",
            "«Styringsrenten mot rentebanen» og rapportdagene i «Renter og sektorene» på makrosiden", "norges_bank_rate_path.yaml"),
-    Source("consensus", "Konsensus før rapport", "MFN (Modular Finance)", "event", "event", "konsensus-kolonnen i rapportanalysen (bare der den er registrert)", "consensus"),
+    Source("consensus", "Konsensus før rapport", "MFN (Modular Finance)", "event", "event", "konsensus-kolonnen i rapportanalysen (bare der den er registrert)", "consensus",
+           "ingen bruksvilkår funnet på mfn.se; robots.txt stenger .json, .xml, .rss og .atom, så bare artikkelsiden leses"),
+    Source("consensus_company", "Selskapenes egen konsensus", "selskapenes IR-sider: Equinor, Aker BP, Vår Energi, SATS, BW LPG, Telenor, AutoStore, DNB, Gjensidige, "
+           "TOMRA, Scatec, Yara", "estimates", "weekly", "konsensuskortet på aksjesiden (Verdsettelse), «Prisen krever» og rapportanalysen når MFN mangler", "consensus_company",
+           "hvert nettsted har egne vilkår (resources/consensus_sources.yaml): bare privat lesing, robots.txt sjekkes før hver henting, maks ukentlig og rundt rapporter"),
+    Source("consensus_yahoo", "Analytikerestimater (Yahoo)", "Yahoo Finance", "estimates", "weekly", "konsensuskortet når selskapet ikke har egen konsensus, og sammenligningen ved siden av",
+           "consensus_yahoo", "Yahoos vilkår: privat, ikke-kommersiell bruk; ett kall per aksje i uken"),
 )
 BY_KEY = {s.key: s for s in SOURCES}
 FEED_KEY = {s.ref: s.key for s in SOURCES if s.kind == "feed"}
@@ -318,7 +325,7 @@ def status(now: pd.Timestamp | None = None) -> list[dict]:
         else:
             st = _table_status(src, now, run) if src.kind == "table" else _feed_status(src, now, run)
         attempt, ok_at = _oslo(run.get("last_attempt")), _oslo(run.get("last_ok"))
-        if src.kind == "feed" and ok_at is None:
+        if src.kind in ("feed", "estimates") and ok_at is None:
             ok_at = _oslo((fd.read(src.ref) or {}).get("fetched_at"))
         if src.kind == "file":
             ok_at = st.get("copied")
@@ -471,7 +478,8 @@ def table_html(sts: list[dict]) -> str:
 
     fails = lambda s: f'{s["fails"]} av {s["runs"]}' if s["runs"] else "–"  # noqa: E731
     rows = "".join(
-        f'<tr><td class="l"><b>{E(s["name"])}</b><div class="src">{E(s["origin"])}</div></td>'
+        f'<tr><td class="l"><b>{E(s["name"])}</b><div class="src">{E(s["origin"])}</div>'
+        + (f'<div class="src">Vilkår: {E(BY_KEY[s["key"]].terms)}</div>' if s["key"] in BY_KEY and BY_KEY[s["key"]].terms else "") + '</td>'
         f'<td class="l {"st-bad" if s["state"] in ("stale", "failed", "never") else ("st-warn" if s["state"] == "partial" else "st-ok")}">{E(s["state_no"])}</td>'
         f'<td class="l">{when(s["last_ok"])}</td><td class="l">{when(s["last_attempt"])}</td>'
         f'<td>{fails(s)}</td><td class="l">{E(s["expected"])}</td>'

@@ -25,6 +25,7 @@ dependencies = [
   "tzdata; sys_platform == 'win32'",
   "openpyxl>=3.1",
   "pypdf>=5",
+  "beautifulsoup4>=4.11",     # the consensus parsers (D79); yfinance needs it too
 ]
 
 [project.optional-dependencies]

@@ -248,6 +248,22 @@ chart-data workbook, but its file name changes every time (`data-charts-mpr-2-24
 the sheet and the day copied (27 Nov 2026). The policy rate itself is `IR/B.KPRA.SD.R` (section 2). Norges Bank allows
 reproduction with the bank as the source.
 
+
+## 9. Analyst consensus (D79): the companies' own pages, Yahoo as the fallback
+
+**Status: VERIFIED 9 Dec 2026** for the twelve fetched companies. `src/osloquant/resources/consensus_sources.yaml`
+has one line per universe company: where its consensus is (URL, format, who compiles it, the page's date when
+checked), the terms that matter, and for the eighteen that are not fetched, why (JavaScript widgets whose host's
+robots.txt answers 502, pictures, a Euroland frame robots.txt closes, TGS's terms, bot checks, stale or stopped
+series). Fetched: Equinor, Aker BP, Vår Energi, SATS (Modular Finance widget on its own site), BW LPG, Telenor and
+AutoStore as HTML tables; DNB, Gjensidige, TOMRA and Scatec as Excel files linked from the page; Yara as a one-page
+PDF. robots.txt is read once per host per run; a disallowed path, or a robots.txt that does not answer, is skipped.
+At most weekly, every other day from ten days before a report to three after (NewsWeb financial calendar).
+- **Yahoo:** the quote summary's `earningsTrend` (revenue and EPS per period, with the period end, the currency and the
+  analyst count) and `financialData` (target mean, median, high, low, number of opinions), one request per stock.
+- **Terms:** personal, non-commercial use on Equinor, Telenor, Gjensidige, Hydro and BW Energy; DNB forbids
+  unauthorised use and asks reuse to name it; Yara forbids commercial use. Private reading only; nothing in git.
+
 ---
 
 ## Polling plan (summary)
@@ -263,6 +279,8 @@ reproduction with the bank as the source.
 | Fish Pool JSON | daily | `time` / `id` |
 | ECB Data Portal (DFR) | daily, with the macro feed | `TIME_PERIOD` of the last change |
 | Norges Bank rate path | by hand after each Monetary Policy Report | `published` in the resource file |
+| Company consensus pages (12) | weekly; every other day around a report | the page's own date |
+| Yahoo estimates | weekly per stock | fetch time (Yahoo gives no estimate dates) |
 
 ---
 

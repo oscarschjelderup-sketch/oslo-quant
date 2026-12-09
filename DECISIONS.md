@@ -1349,3 +1349,50 @@ each stock, not in a separate window.
   failed gate) is stored under the normal name and marked «utkast», and the viewer says so above the page.
 - **Private cases** stay private: a report folder outside the repository (the Outlet case) can be imported by
   pointing at the folder; the files land only in the private home.
+
+## D79. The companies' own consensus first, Yahoo as the fallback
+
+Asked for on 9 Dec 2026, point 5 of the data-source review (`Pareto Equity Research/datakilder-2026-12-09/datakilder.md`).
+Before this the dashboard had no analyst estimates outside the report analysis: the stock page said consensus was
+«not available free», and only SATS's pre-report release on MFN was read. (D76 is on the open PR #24; D77 and D78
+are taken by two parallel branches.)
+
+- **Who publishes what (checked 9 Dec 2026).** Every company in `universe.yaml` (65, not expanded) was checked by
+  hand: the IR site's navigation and sitemap, robots.txt for the path, and the terms of use. The result is
+  `resources/consensus_sources.yaml`, one line per company. Twelve are fetched: Equinor, Aker BP, Vår Energi, SATS
+  (the Modular Finance widget on its own site, rolling), BW LPG and Telenor, AutoStore (HTML); DNB, Gjensidige,
+  TOMRA and Scatec (Excel); Yara (PDF). Eighteen publish one that is listed and not fetched, each with its reason:
+  JavaScript widgets from a host whose robots.txt answers 502 (OKEA, BW Energy, Grieg, MPC; RFC 9309 treats that
+  as «disallow all»), pictures that would need OCR (Hydro, DOF), a Euroland frame robots.txt closes (Bakkafrost),
+  terms that forbid copying to a computer (TGS), bot checks that are not worked around (Norwegian, Subsea 7, and
+  «unclear» for DNO, Atea, Nordic Semiconductor, Stolt-Nielsen), a PDF without a readable text layer (Storebrand),
+  and stale or stopped series (Protector Q3 2025, Hexagon's archive, Nel stopped after Q1 2026). Thirty-five have no
+  consensus on their own site. Of the five Oslo names in MFN's last round only SATS and Scatec are in the universe.
+- **A parser per format** (`dashboard/consensus.py`): the page or the file is read into lines (label, a line key
+  where the label is one of revenue, EBITDA, EBIT, pre-tax, net result, EPS, DPS and their adjusted forms, unit,
+  scale) per period («Q4 2026», «2026»), with the page's own date, the edition, the statistic (mean, median, or the
+  average without the highest and lowest), the analyst count as the source gives it (per line where it does), and
+  a target price only as the source writes it. Buy/hold/sell counts are never stored. A page whose table is gone
+  raises instead of storing an empty consensus. Fixtures in `tests/fixtures/consensus/` copy the pages' markup with
+  changed numbers; the Excel layouts are built in the tests.
+- **When.** One request set per company at most weekly, and every other day from ten days before a report to three
+  days after, when the new editions come. The report dates are the NewsWeb financial calendar (the calendar feed;
+  for companies not followed there, the same fetcher, kept a week in the consensus cache). robots.txt is read once
+  per host per run before any page; the user agent is the dashboard's honest one; two seconds between requests to a
+  site, ten for BW LPG. It runs with `oq dashboard --refresh-only` (the evening job) and `oq consensus refresh`.
+- **Failures.** A failed fetch keeps the old numbers and their old «hentet» time, with the error and the attempt
+  beside them; the stock page says the numbers are from the previous fetch. A new edition moves the old one into
+  `previous` (six kept), so the report analysis can still find the consensus for the quarter just reported.
+- **Yahoo.** The fallback for every company: revenue and EPS per period with the analyst count and the period end
+  (Yahoo's earnings trend, one quote-summary request per stock and week), and the mean target with its spread.
+- **On the pages.** The stock page's Verdsettelse tab has a consensus card: the company's own table first (main
+  lines, all lines folded), its source, edition, date, statistic, analyst count, fetch time and terms; Yahoo is the
+  table only when the company has none, with the reason the company's is missing. Where both exist, revenue and EPS
+  are compared period by period in the same currency, and every line more than 5 % apart is shown side by side
+  (Aker BP's EPS was 6–18 % above Yahoo's on 9 Dec; BW LPG's 5–23 %). Yahoo in another currency (Yara: NOK against
+  the company's USD) is not compared and the card says so. «Prisen krever» shows next year's consensus revenue
+  growth under the history, company first. The report analysis uses the company's own quarter when MFN has no
+  release. Both sources are in `dashboard/sources.py` with their terms (a new kind, «estimates»: weekly, per company).
+- **Terms.** Equinor, Telenor, Gjensidige, Hydro and BW Energy allow personal, non-commercial use; DNB forbids
+  unauthorised use and asks that reuse name DNB; Yara forbids commercial use. All of it is read for one private
+  dashboard and stored only in the private home, never in git; the parsed numbers are shown with their source.

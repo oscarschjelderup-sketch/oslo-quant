@@ -863,6 +863,11 @@ def create_app() -> Flask:
         uni = cv.universe(snap, bk.cases(), bk.watchlist(), today)
         cases = [x for x in (lcm.load(r["code"]) for r in uni) if x]
         rs = sc.rows(cases, {r["code"]: r["level"] for r in uni})
+        from osloquant.dashboard import consensus as cs
+
+        growth = cs.revenue_growths([r["code"] for r in rs])          # the consensus beside the history (D79)
+        for r in rs:
+            r["consensus"] = growth.get(r["code"])
         return rd.screen_page(rs, sc.candidates(rs), sc.counts(rs), today)
 
     def _watch(msg=None, status=200):
