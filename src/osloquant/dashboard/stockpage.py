@@ -392,7 +392,18 @@ def accounts_panel(code: str, ctx: dict, sub: str) -> str:
                                 'For fulle caser står segmentene i Toolkit-modellen og i rapporten under Rapporter.</p></div>'))
     panels.append(("utbytte", dividends_card(ctx)))
     html = "".join(f'<div class="subpanel" data-sub="{k}"{"" if k == sub else " hidden"}>{b}</div>' for k, b in panels)
-    return nav + html
+    return _check_line(code) + nav + html
+
+
+def _check_line(code: str) -> str:
+    """The cross-checks' line (D78) when Yahoo's dividends or annual figures for the stock disagree with NewsWeb or
+    Brønnøysund; empty otherwise, and never a reason for the page to fail."""
+    from osloquant.dashboard import crosscheck as ck
+
+    try:
+        return ck.stock_line(code)
+    except Exception:  # noqa: BLE001
+        return ""
 
 
 def dividends_card(ctx: dict) -> str:

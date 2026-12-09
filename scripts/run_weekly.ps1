@@ -36,6 +36,10 @@ if (-not (Test-Path $oq)) {
 $output = & $oq record --raw --finance --closed-only 2>&1 | ForEach-Object { "$_" }
 $output | Out-File -FilePath $log -Append -Encoding utf8
 "record --finance exit code $LASTEXITCODE" | Out-File -FilePath $log -Append -Encoding utf8
+# the cross-checks against NewsWeb and Brønnøysund (D78): they only report, a failure keeps last week's result
+$output = & $oq data check 2>&1 | ForEach-Object { "$_" }
+$output | Out-File -FilePath $log -Append -Encoding utf8
+"data check exit code $LASTEXITCODE" | Out-File -FilePath $log -Append -Encoding utf8
 $output = & $oq dashboard --refresh-only 2>&1 | ForEach-Object { "$_" }
 $output | Out-File -FilePath $log -Append -Encoding utf8
 $output = & $oq book weekly --open --notify 2>&1 | ForEach-Object { "$_" }

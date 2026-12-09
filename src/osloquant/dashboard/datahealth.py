@@ -370,7 +370,7 @@ def overview(closes: pd.DataFrame, cases, asof: pd.Timestamp | None = None) -> d
     prices = price_health(closes, asof, doc)
     return {"prices": prices, "listings": listing_health(prices, doc), "feeds": feed_health(), "reports": report_health(cases), "log": log_health(), "cases": case_health(cases, closes),
             "store": store_health(), "testdata": testdata_health(), "dividends": dividend_audit_cached(), "sources": _sources(),
-            "corporate": fd.corporate_events(), "cross": _cross(),
+            "corporate": fd.corporate_events(), "cross": _cross(), "checks": _checks(),
             "generated": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")}
 
 
@@ -452,6 +452,16 @@ def _cross() -> list[dict]:
         return []
 
 
+def _checks() -> dict:
+    """The cached cross-checks against NewsWeb and Brønnøysund (D78); the page only reads the cache."""
+    from osloquant.dashboard import crosscheck as ck
+
+    try:
+        return ck.overview()
+    except Exception:  # noqa: BLE001 – an unreadable cache must not take the page down
+        return {}
+
+
 def _sources() -> list[dict]:
     from osloquant.dashboard import sources as src
 
@@ -470,6 +480,9 @@ def problems(ov: dict) -> list[str]:
 
     out = src.problem_lines(ov.get("sources") or [])
     out += src.cross_lines(ov.get("cross") or [])
+    from osloquant.dashboard import crosscheck as ck
+
+    out += ck.problem_lines(ov.get("checks") or {})
     corp = corporate_lines(ov.get("corporate") or [])
     if corp:
         out.append("selskapshendelser siste 14 dager – universet og kursene bør sjekkes: " + "; ".join(corp[:6]))
@@ -600,8 +613,10 @@ def page_html(ov: dict) -> str:
                 + ("".join(f'<div class="err">{E(x)}</div>' for x in lg["problems"]) if lg["problems"] else "") + '</div>'
                 f'<div class="card"><h3>Frosne testdata</h3><p>{"finnes" if ov["testdata"]["present"] else "<b>mangler</b>"} – {E(ov["testdata"]["path"])}, kurser til {E(ov["testdata"]["frozen_to"])}; '
                 f'{len(ov["testdata"]["files"])} filer.</p><div class="src">De deterministiske testene (odds, intervaller, innsidestudien, SATS-rapportene) kjører på denne kopien og hopper over uten den.</div></div></div>')
+    from osloquant.dashboard import crosscheck as ck
     from osloquant.dashboard import sources as src
 
     kilder = src.table_html(ov["sources"]) if ov.get("sources") else store + feeds
-    return page("Datahelse", "/health", head + kilder + (src.cross_html(ov["cross"]) if ov.get("cross") else "") + corporate_html(ov.get("corporate") or []) + cases_html + prices + listing_html(ov.get("listings") or {}) + reports + f'<div class="card"><h3>Utbytter: Yahoo mot NewsWeb</h3>{div}</div>' + log_card
+    checks = ck.block_html(ov["checks"]) if "checks" in ov else ""
+    return page("Datahelse", "/health", head + kilder + (src.cross_html(ov["cross"]) if ov.get("cross") else "") + checks + corporate_html(ov.get("corporate") or []) + cases_html + prices + listing_html(ov.get("listings") or {}) + reports + f'<div class="card"><h3>Utbytter: Yahoo mot NewsWeb</h3>{div}</div>' + log_card
                 )
