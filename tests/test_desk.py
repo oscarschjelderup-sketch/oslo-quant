@@ -289,8 +289,10 @@ def client(desk_home):
 
 def test_the_desk_page_runs_one_stock_and_the_log_opens_from_the_stock_page_and_the_row(desk_home, client, monkeypatch):
     home, snap = desk_home
-    real = dk.run                    # the route runs on the clock; the synthetic store ends 4 Nov 2026, so pin the day to it
-    monkeypatch.setattr(dk, "run", lambda codes=None, trigger="daily", **k: real(codes, trigger, **({"today": TODAY, "now": NOW} | k)))
+    # the page's run uses the fixture's day, not the wall clock: on 9 Dec 2026 the fixture's events had passed and the
+    # bear had nothing left to say, so «Analytikeren svarer» never appeared
+    real_run = dk.run
+    monkeypatch.setattr(dk, "run", lambda codes=None, trigger="daily", **kw: real_run(codes, trigger, **{"today": TODAY, "now": NOW, **kw}))
     page = client.get("/desk").get_data(as_text=True)
     assert "Dagens kjøring" in page and "Ingen kjøring lagret" in page and "ingen avgjorte vetoer" in page
     r = client.post("/desk/run", data={"code": "sats.ol"})
@@ -348,8 +350,8 @@ def test_the_cli_runs_and_shows(desk_home, monkeypatch):
     from osloquant import cli
 
     home, snap = desk_home
-    real = dk.run                    # the command runs on the clock; the synthetic store ends 4 Nov 2026, so pin the day to it
-    monkeypatch.setattr(dk, "run", lambda codes=None, trigger="daily", **k: real(codes, trigger, **({"today": TODAY, "now": NOW} | k)))
+    real_run = dk.run                                    # the fixture's day, not the wall clock (see the page test)
+    monkeypatch.setattr(dk, "run", lambda codes=None, trigger="daily", **kw: real_run(codes, trigger, **{"today": TODAY, "now": NOW, **kw}))
     runner = CliRunner(env={"COLUMNS": "200"})
     r = runner.invoke(cli.app, ["desk", "run", "SATS,OUTLT,ELK"])
     assert r.exit_code == 0, r.output

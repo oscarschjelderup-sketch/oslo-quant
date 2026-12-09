@@ -25,6 +25,10 @@ def home(tmp_path, monkeypatch):
 
     for name in ("_query", "_foreign_closes", "_usdnok"):                   # nor ESMA FIRDS, Yahoo or Norges Bank for the listings (D77)
         monkeypatch.setattr(listings, name, _offline)
+    from osloquant.dashboard import speed
+
+    monkeypatch.setattr(speed, "ENABLED", False)                  # fixtures change data without touching files (D76)
+    speed.clear_memo()
     init_env(tmp_path)
     yield tmp_path
     dispose_engines()

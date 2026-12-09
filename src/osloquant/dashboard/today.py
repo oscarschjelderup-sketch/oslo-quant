@@ -329,7 +329,18 @@ def target_moves(snap: mk.Snapshot, cases: list[bk.Case], today: pd.Timestamp | 
 
 
 def signals_since(snap: mk.Snapshot, last_seen: str | None, max_sessions: int = 10) -> tuple[list[sg.Alert], list[str]]:
-    """Alerts on every session after ``last_seen`` (at most ``max_sessions``), newest first, and the sessions covered."""
+    """Alerts on every session after ``last_seen`` (at most ``max_sessions``), newest first, and the sessions covered.
+    Kept per snapshot (the store's prices) and odds file, so a click does not refit the channels (D76)."""
+    from osloquant.dashboard import speed
+
+    C = snap.panel["close"]
+    key = (id(snap.panel), str(snap.asof), C.shape, float(C.iloc[-1].sum()) if len(C) else 0.0, last_seen, max_sessions,
+           speed._stat(sg.odds_path()))
+    alerts, sessions = speed.memo("signals_since", key, lambda: _signals_since(snap, last_seen, max_sessions))
+    return list(alerts), list(sessions)
+
+
+def _signals_since(snap: mk.Snapshot, last_seen: str | None, max_sessions: int = 10) -> tuple[list[sg.Alert], list[str]]:
     C = snap.panel["close"]
     if C.empty:
         return [], []
