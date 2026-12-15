@@ -193,7 +193,7 @@ def log_health() -> dict:
     heads_ok = jg.heads_consistent(check) if check else []
     last = max((r.get("logged_at", "") for r in rows), default=None)
     return {"rows": len(rows), "chain_ok": None if check is None else check.ok, "problems": (check.problems if check else []) + list(heads_ok or []),
-            "last_logged_at": last, "head": check.head[:16] if check else None}
+            "last_logged_at": last, "head": check.head[:16] if check else None, "restarts": jg.restarts()}
 
 
 def store_health() -> dict:
@@ -365,12 +365,38 @@ def case_health(cases, closes: pd.DataFrame | None = None, today: pd.Timestamp |
     return out
 
 
+def _backup() -> dict | None:
+    from osloquant import backup as bu
+
+    try:
+        return bu.status()
+    except Exception:  # noqa: BLE001 – an unreachable backup drive must not take the page down
+        return {"folder": str(bu.folder()), "copies": 0, "last": None, "age_days": None, "bytes": None, "off_disk": False, "late": True}
+
+
+def backup_html(st: dict | None) -> str:
+    from osloquant.dashboard.render import E
+    from osloquant.dashboard.tall import tall
+
+    if not st:
+        return ""
+    if st["last"] is None:
+        body = '<p><b>Ingen kopi.</b> Vurderingsloggen, research book og overvåkningslisten finnes bare på denne PC-en. <code>oq backup</code> tar en nå; kveldsoppgaven tar en hver børsdag.</p>'
+    else:
+        body = (f'<ul class="kv"><li><b>Siste</b>: {dato(st["last"])}, {tall(st["bytes"] / 1e6, 1)} MB</li><li><b>Kopier</b>: {st["copies"]}</li>'
+                f'<li><b>Mappe</b>: {E(st["folder"])}</li></ul>')
+        body += ("" if st["off_disk"] else '<p>Kopien ligger på samme disk som originalen: den redder en slettet eller ødelagt fil, men ikke en ødelagt PC. '
+                 'En annen mappe settes med <code>backup:</code> i dashboard.yaml.</p>')
+    return (f'<div class="card" id="sikkerhetskopi"><h3>Sikkerhetskopi</h3>{body}<div class="src">Alt i hjemmemappen som ikke kan hentes på nytt. Kurslageret, nøkler og logger er ikke med. '
+            'Hver kopi leses tilbake og kontrolleres før den teller.</div></div>')
+
+
 def overview(closes: pd.DataFrame, cases, asof: pd.Timestamp | None = None) -> dict:
     doc = _listing_doc()
     prices = price_health(closes, asof, doc)
     return {"prices": prices, "listings": listing_health(prices, doc), "feeds": feed_health(), "reports": report_health(cases), "log": log_health(), "cases": case_health(cases, closes),
             "store": store_health(), "testdata": testdata_health(), "dividends": dividend_audit_cached(), "sources": _sources(),
-            "corporate": fd.corporate_events(), "cross": _cross(), "checks": _checks(),
+            "corporate": fd.corporate_events(), "cross": _cross(), "checks": _checks(), "backup": _backup(),
             "generated": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")}
 
 
@@ -499,6 +525,9 @@ def problems(ov: dict) -> list[str]:
     lg = ov["log"]
     if lg["chain_ok"] is False or lg["problems"]:
         out.append("vurderingsloggen: " + "; ".join(lg["problems"][:2]))
+    from osloquant import backup as bu
+
+    out += bu.problem_lines(ov.get("backup"))
     d = ov.get("dividends")
     if d is None:
         out.append("utbytterevisjonen er aldri kjørt (oq data audit)")
@@ -610,7 +639,8 @@ def page_html(ov: dict) -> str:
     log_card = (f'<div class="grid2"><div class="card"><h3>Vurderingsloggen</h3><ul class="kv"><li><b>Rader</b>: {lg["rows"]}</li>'
                 f'<li><b>Kjede</b>: {"verifiserer" if lg["chain_ok"] else ("BRUTT" if lg["chain_ok"] is False else "tom")}</li>'
                 f'<li><b>Sist logget</b>: {E(_fmt_dt(lg["last_logged_at"]))}</li><li><b>Head</b>: {E(str(lg["head"] or "–"))}</li></ul>'
-                + ("".join(f'<div class="err">{E(x)}</div>' for x in lg["problems"]) if lg["problems"] else "") + '</div>'
+                + ("".join(f'<div class="err">{E(x)}</div>' for x in lg["problems"]) if lg["problems"] else "")
+                + "".join(f'<div class="src">Loggen ble byttet {_fmt_dt(x["at"])} ({x["rows"]} rader): {E(x["reason"])}</div>' for x in lg.get("restarts") or []) + '</div>'
                 f'<div class="card"><h3>Frosne testdata</h3><p>{"finnes" if ov["testdata"]["present"] else "<b>mangler</b>"} – {E(ov["testdata"]["path"])}, kurser til {E(ov["testdata"]["frozen_to"])}; '
                 f'{len(ov["testdata"]["files"])} filer.</p><div class="src">De deterministiske testene (odds, intervaller, innsidestudien, SATS-rapportene) kjører på denne kopien og hopper over uten den.</div></div></div>')
     from osloquant.dashboard import crosscheck as ck
@@ -618,5 +648,5 @@ def page_html(ov: dict) -> str:
 
     kilder = src.table_html(ov["sources"]) if ov.get("sources") else store + feeds
     checks = ck.block_html(ov["checks"]) if "checks" in ov else ""
-    return page("Datahelse", "/health", head + kilder + (src.cross_html(ov["cross"]) if ov.get("cross") else "") + checks + corporate_html(ov.get("corporate") or []) + cases_html + prices + listing_html(ov.get("listings") or {}) + reports + f'<div class="card"><h3>Utbytter: Yahoo mot NewsWeb</h3>{div}</div>' + log_card
+    return page("Datahelse", "/health", head + kilder + (src.cross_html(ov["cross"]) if ov.get("cross") else "") + checks + corporate_html(ov.get("corporate") or []) + cases_html + prices + listing_html(ov.get("listings") or {}) + reports + f'<div class="card"><h3>Utbytter: Yahoo mot NewsWeb</h3>{div}</div>' + backup_html(ov.get("backup")) + log_card
                 )

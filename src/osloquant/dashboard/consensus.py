@@ -771,7 +771,7 @@ def refresh_companies(codes: list[str] | None = None, force: bool = False, now: 
                 doc["previous"] = ([_compact(prev)] + (prev.get("previous") or []))[:KEEP_EDITIONS]
             else:
                 doc["previous"] = prev.get("previous") or []
-            doc["last_attempt"], doc["why"] = attempt, why
+            doc["fetched_at"], doc["last_attempt"], doc["why"] = attempt, attempt, why       # one clock: the weekly rule compares the two
             comps[code] = doc
             fetched.append(code)
             log(f"  {code:<6} ok   {doc.get('edition') or ''} ({doc.get('date_text') or 'uten dato'}), {len(doc['lines'])} linjer")
@@ -870,7 +870,7 @@ def refresh_yahoo(codes: list[str], force: bool = False, now: datetime | None = 
         attempt = now.strftime("%Y-%m-%dT%H:%M:%SZ")
         try:
             doc = yahoo_doc(code, yahoo_raw(f"{code}.OL"))
-            comps[code] = {**(doc or {"code": code, "lines": [], "periods": [], "target": None, "fetched_at": attempt, "empty": True}), "last_attempt": attempt}
+            comps[code] = {**(doc or {"code": code, "lines": [], "periods": [], "target": None, "empty": True}), "fetched_at": attempt, "last_attempt": attempt}
             fetched.append(code)
         except Exception as e:  # noqa: BLE001
             comps[code] = {**prev, "code": code, "last_attempt": attempt, "last_error": f"{type(e).__name__}: {e}"[:300]}

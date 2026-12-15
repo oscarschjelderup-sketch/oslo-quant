@@ -201,7 +201,7 @@ def timed(key: str, fn, count=None):
         raise
     note, n = None, None
     if isinstance(out, dict):
-        note = "; ".join(out["errors"]) if out.get("errors") else None
+        note = "; ".join(fd.group_errors(out["errors"])) if out.get("errors") else None
         n = len(out["items"]) if isinstance(out.get("items"), list | dict) else None
     record_run(key, True, None, time.monotonic() - t0, count(out) if count else n, note=("delvis: " + note) if note else None)
     return out

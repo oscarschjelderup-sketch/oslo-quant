@@ -19,7 +19,9 @@ import pandas as pd
 
 OK, WARN, FAIL = "ok", "warn", "fail"
 MARKET_TIMEZONE = "Europe/Oslo"
-TASKS = ("oslo-quant live", "oslo-quant intraday", "oslo-quant signals")
+TASKS = ("oslo-quant live", "oslo-quant intraday", "oslo-quant signals", "oslo-quant weekly")
+#: the paper accounts' tasks: GitHub Actions steps the accounts now, so their absence on this PC is as it should be
+ON_GITHUB = ("oslo-quant live", "oslo-quant intraday")
 
 
 @dataclass
@@ -287,7 +289,10 @@ def check_tasks() -> list[Check]:
     checks = []
     for name in TASKS:
         task = found.get(name)
-        script_name = f"schedule_{name.split()[-1]}.ps1"          # schedule_live / schedule_intraday / schedule_signals
+        script_name = f"schedule_{name.split()[-1]}.ps1"          # schedule_signals / schedule_weekly
+        if task is None and name in ON_GITHUB:
+            checks.append(Check(f"Task '{name}'", OK, "not on this PC: the accounts run on GitHub Actions"))
+            continue
         if task is None:
             checks.append(
                 Check(

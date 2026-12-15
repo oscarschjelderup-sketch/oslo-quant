@@ -185,7 +185,7 @@ def fetch(table: dict | None = None, codes: list[str] | None = None, pause: floa
         try:
             pool = records(_query("lei:(" + " OR ".join(leis) + ")"))
         except Exception as e:  # noqa: BLE001 – the periods of the known ISINs stand without it
-            errors.append(f"LEI-søket: {type(e).__name__}")
+            errors.append(f"LEI-søket: {fd.why(e)}")
     items = build(table, codes, recs, pool)
     unknown = [c for c, it in items.items() if it["state"] != "ok"]
     if unknown:
@@ -396,7 +396,7 @@ def substitutes(items: dict[str, dict], old: dict, table: dict | None = None) ->
                          "src": f'{sub["symbol"]} ({sub.get("venue", "")}) sluttkurs i {sub.get("currency", "USD")} fra Yahoo Finance × Norges Banks USD/NOK samme dag (NLOD)',
                          "fetched": datetime.now(UTC).strftime("%Y-%m-%d")}
         except Exception as e:  # noqa: BLE001 – the chart shows the shaded band without the line
-            errors.append(f"erstatningslinje {code}: {type(e).__name__}")
+            errors.append(f"erstatningslinje {code}: {fd.why(e)}")
             if code in old:
                 out[code] = old[code]
     return out, errors

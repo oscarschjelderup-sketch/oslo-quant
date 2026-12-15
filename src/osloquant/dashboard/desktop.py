@@ -150,6 +150,15 @@ def open_window(port: int = PORT, browser: str | None = None, popen=subprocess.P
     return "default browser"
 
 
+def ensure(port: int = PORT) -> str:
+    """Start the server when nothing answers, and open no window. A restart of the PC takes the dashboard down, and Windows
+    Update restarted it three times in the first half of December 2026 (D81)."""
+    if is_up(port):
+        return "already running"
+    proc = start_server(port)
+    return "started" if wait_up(port, proc=proc) else f"did not start, see {app_dir() / 'dashboard.log'}"
+
+
 def message(text: str) -> None:
     if os.name == "nt" and Path(sys.executable).name.lower() == "pythonw.exe":
         import ctypes
@@ -171,7 +180,7 @@ def main(port: int = PORT, browser: str | None = None) -> int:
 
 
 # ------------------------------------------------------------------------------------------------ the shortcuts
-def install(port: int = PORT, folders: tuple[str, ...] = ("Desktop", "Programs"), run=subprocess.run) -> list[str]:
+def install(port: int = PORT, folders: tuple[str, ...] = ("Desktop", "Programs"), run=subprocess.run, extra: str = "") -> list[str]:
     """Write the icon and create one shortcut per folder (Windows special folders: the desktop and the Start menu's
     programs). Returns the shortcut paths PowerShell reports."""
     if os.name != "nt":
@@ -181,7 +190,7 @@ def install(port: int = PORT, folders: tuple[str, ...] = ("Desktop", "Programs")
     pyw = Path(sys.executable).with_name("pythonw.exe")
     if not pyw.exists():
         raise RuntimeError(f"no pythonw.exe beside {sys.executable}")
-    args = "-m osloquant.dashboard.desktop" + ("" if port == PORT else f" --port {port}")
+    args = "-m osloquant.dashboard.desktop" + ("" if port == PORT else f" --port {port}") + extra
     lines = ["[Console]::OutputEncoding = [Text.Encoding]::UTF8", "$s = New-Object -ComObject WScript.Shell"]
     for f in folders:
         lines += [f"$p = Join-Path ([Environment]::GetFolderPath('{f}')) '{APP_NAME}.lnk'",
@@ -196,4 +205,7 @@ def install(port: int = PORT, folders: tuple[str, ...] = ("Desktop", "Programs")
 
 if __name__ == "__main__":
     port = int(sys.argv[sys.argv.index("--port") + 1]) if "--port" in sys.argv else PORT
+    if "--ensure" in sys.argv:
+        ensure(port)
+        sys.exit(0)
     sys.exit(main(port))

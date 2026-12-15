@@ -11,6 +11,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
 import urllib.request
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -79,8 +80,6 @@ def news_keys(code: str, name: str) -> list[str]:
 
 def mentions(title: str, code: str, names: dict[str, str]) -> bool:
     """Does a headline name this company? `names` is the universe (code -> name), used to strip longer names."""
-    import re
-
     keys = news_keys(code, names.get(code, code))
     for other_name in NEWS_NOT.get(code, ()):
         title = title.replace(other_name, " ")
@@ -175,6 +174,42 @@ def refresh(codes: list[str] | None = None) -> dict[str, str]:
     return out
 
 
+def why(e: BaseException) -> str:
+    """A failed fetch in words that say what to do: the HTTP status, or what stopped the connection. «URLError» alone hid
+    for eleven days whether the ECB was down, slow or unknown to the resolver (D81). No URL, so no key."""
+    import urllib.error
+
+    if isinstance(e, urllib.error.HTTPError):
+        return f"HTTP {e.code}"
+    reason = getattr(e, "reason", None) if isinstance(e, urllib.error.URLError) else e
+    if isinstance(reason, TimeoutError) or "timed out" in str(reason):
+        return "tidsavbrudd"
+    if isinstance(reason, OSError) and type(reason).__name__ == "gaierror":
+        return "fant ikke adressen (DNS)"
+    if reason is e:                                   # not a network error: the type is the useful part
+        return type(e).__name__
+    text = re.sub(r"https?://\S+", "…", str(reason)).strip()
+    return f"ingen forbindelse ({text[:90]})" if text else "ingen forbindelse"
+
+
+def group_errors(errors: list[str]) -> list[str]:
+    """«Brønnøysund EQNR: HTTP 503; Brønnøysund AKRBP: HTTP 503; …» as one line per source and reason, so the reason is
+    still there when the list is cut: «Brønnøysund: HTTP 503 for 46 (EQNR, AKRBP, VAR …)»."""
+    groups: dict[tuple[str, str], list[str]] = {}
+    for e in errors:
+        m = re.fullmatch(r"(.+?) ([A-Z0-9]{2,6}): (.+)", e)
+        groups.setdefault((m.group(1), m.group(3)) if m else (e, ""), []).append(m.group(2) if m else "")
+    out = []
+    for (head, reason), codes in groups.items():
+        if not reason:
+            out.append(head)
+        elif len(codes) < 3:
+            out += [f"{head} {c}: {reason}" for c in codes]
+        else:
+            out.append(f"{head}: {reason} for {len(codes)} ({', '.join(codes[:3])}{' …' if len(codes) > 3 else ''})")
+    return out
+
+
 RETRY_PAUSES = (2.0, 5.0)        # seconds before the second and third attempt
 RETRY_STATUS = {408, 425, 429, 500, 502, 503, 504}
 
@@ -235,8 +270,6 @@ CORPORATE_KEEP_DAYS = 120
 
 def corporate_kind(title: str) -> str | None:
     """What kind of corporate event a title announces, or None. A bond listing is not a share listing."""
-    import re
-
     if not title or re.search(_NOT_SHARES, title):
         return None
     for kind, pattern in CORPORATE:
@@ -258,16 +291,12 @@ _EXCHANGE = r"(?i)^(euronext|oslo børs|oslo bors)"
 
 
 def listing_stage(title: str) -> str | None:
-    import re
-
     return next((stage for stage, pattern in LISTING_STAGE if re.search(pattern, title or "")), None)
 
 
 def company_from_title(title: str) -> str | None:
     """The company a listing announcement is about, read from the title. The exchange publishes these itself, so the
     issuer field says «Oslo Børs» and the ticker field «-»."""
-    import re
-
     t = (title or "").strip()
     m = re.search(r"(?i)(?:admission to trading|opptak til handel|first day of (?:trading|listing)|første (?:handels|noterings)dag|approved for listing)\s*[-–:]\s*(.+)$", t)
     if m:
@@ -360,7 +389,7 @@ def fetch_fx() -> dict:
         i44 = _nb_last("EXR/B.I44.NOK.SP")[-1]
         out["I44"], out["I44_date"] = float(i44["OBS_VALUE"]), i44["TIME_PERIOD"]
     except Exception as e:  # noqa: BLE001
-        out["errors"] = [f"I44: {type(e).__name__}"]
+        out["errors"] = [f"I44: {why(e)}"]
     return out
 
 
@@ -393,6 +422,7 @@ def fetch_brent() -> dict:
 MACRO_NB = {"styringsrente": "IR/B.KPRA.SD.R", "stat3m": "GOVT_GENERIC_RATES/B.3M.TBIL", "stat10y": "GOVT_GENERIC_RATES/B.10Y.GBON",
             "usdnok": "EXR/B.USD.NOK.SP", "eurnok": "EXR/B.EUR.NOK.SP", "i44": "EXR/B.I44.NOK.SP"}
 MACRO_YAHOO = {"brent": "BZ=F", "gass_ttf": "TTF=F", "aluminium": "ALI=F", "kobber": "HG=F", "us10y": "^TNX", "vix": "^VIX"}
+MACRO_OWN = ("laks", "kraft_no2", "esb")          # fetched by a function of their own, not from a table of series
 MACRO_OBS = 800                      # a little over three years of business days: what the sensitivity needs
 POWER_AREA, POWER_DAYS_PER_RUN, POWER_KEEP = "NO2", 14, 800
 
@@ -516,8 +546,6 @@ def fred_key() -> tuple[str | None, str]:
     """The owner's FRED key and its state: ``ok``, ``mangler`` or ``feil format``. Read from the environment variable
     FRED_API_KEY or from keys/fred.txt in the private home; never from the repository, never written anywhere."""
     import os
-    import re
-
     key = os.environ.get("FRED_API_KEY", "").strip()
     if not key:
         p = jg.home() / "keys" / "fred.txt"
@@ -622,8 +650,6 @@ _NO_MONTHS = ("januar", "februar", "mars", "april", "mai", "juni", "juli", "augu
 def ssb_period(text: str) -> str:
     """SSB's period line in Norwegian: «Figures for November 2026» -> «tall for november 2026», «Figures for 3rd quarter
     2026» -> «tall for 3. kvartal 2026». Anything else is kept as printed."""
-    import re
-
     t = (text or "").strip()
     m = re.fullmatch(r"(?i)figures for (\w+) (\d{4})", t)
     if m and m.group(1).lower() in _EN_MONTHS:
@@ -641,8 +667,6 @@ def parse_ssb_calendar(page: str) -> list[dict]:
     """The coming releases of the statistics in SSB_STATS, from the JSON SSB embeds in its upcoming-releases page. The
     month number there is zero-based (11 = December). Raises ValueError when the page has no release data, so a
     changed page is an error on the data-health page and not an empty calendar."""
-    import re
-
     dec, out, seen, found = json.JSONDecoder(), [], set(), False
     for m in re.finditer(r'\{"id":\s*\d+,\s*"name":', page or ""):
         try:
@@ -691,27 +715,29 @@ def fetch_macro() -> dict:
         try:
             series[key] = _nb_history(flow)
         except Exception as e:  # noqa: BLE001
-            errors.append(f"{key}: {type(e).__name__}")
+            errors.append(f"{key}: {why(e)}")
     try:
         got = _yahoo_histories(MACRO_YAHOO)
         series.update(got)
         errors += [f"{k}: ingen data fra Yahoo" for k in MACRO_YAHOO if k not in got]
     except Exception as e:  # noqa: BLE001
-        errors.append(f"Yahoo: {type(e).__name__}")
+        errors.append(f"Yahoo: {why(e)}")
     for key, fn in (("laks", _salmon_history), ("kraft_no2", lambda: _power_history(old.get("kraft_no2"))), ("esb", _ecb_history)):
         try:
             series[key] = fn()
         except Exception as e:  # noqa: BLE001
-            errors.append(f"{key}: {type(e).__name__}")
+            errors.append(f"{key}: {why(e)}")
     ssb = None
     try:
         ssb = fetch_ssb_calendar()
     except Exception as e:  # noqa: BLE001
-        errors.append(f"SSB-kalenderen: {type(e).__name__}")
+        errors.append(f"SSB-kalenderen: {why(e)}")
     if not series:
         raise RuntimeError("; ".join(errors) or "no macro series")
     for key, s in old.items():                       # what could not be fetched now is kept as it was, and said to be old
         series.setdefault(key, s)
+    known = {*MACRO_NB, *MACRO_YAHOO, *MACRO_OWN}     # never fetched before either: the page has no number at all
+    errors = [e + " – ingen tidligere verdi, serien mangler" if (k := e.partition(":")[0]) in known and k not in series else e for e in errors]
     uses_fred = any(k in series for k in MACRO_FRED)
     return {"series": series, "errors": errors, "fred": fred_info,
             "releases": releases if releases is not None else before.get("releases") or [],
@@ -738,7 +764,7 @@ def fetch_news() -> dict:
         try:
             root = ET.fromstring(_get(url))
         except Exception as e:  # noqa: BLE001
-            errors.append(f"{outlet}: {type(e).__name__}")
+            errors.append(f"{outlet}: {why(e)}")
             continue
         for it in root.iter("item"):
             title, link, pub = it.findtext("title"), it.findtext("link"), it.findtext("pubDate")

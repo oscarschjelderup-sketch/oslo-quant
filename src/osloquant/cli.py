@@ -1523,6 +1523,7 @@ def data_audit(since: str = typer.Option("2010-01-01", help="First ex-date to ch
 @data_app.command("check")
 def data_check(
     only: str | None = typer.Option(None, "--only", help="dividends or statements (default: both)."),
+    if_due: bool = typer.Option(False, "--if-due", help="Only what has not run whole in the last week: the evening task finishes what a stopped Sunday run left."),
 ) -> None:
     """Cross-check Yahoo against a second source and cache the result for the Datahelse page (D78): dividends against
     NewsWeb's ex-date notices (converted with Norges Bank's rate), annual statements against Brønnøysund. Only reports;
@@ -1535,7 +1536,12 @@ def data_check(
     if not set(which) <= {"dividends", "statements"}:
         console.print("[red]--only takes dividends or statements[/red]")
         raise typer.Exit(2)
-    res = ck.run(which, log=console.print)
+    if if_due:
+        which = tuple(w for w in which if ck.due(w))
+        if not which:
+            console.print("checks: not due")
+            return
+    res = ck.run(which, log=console.print, missing_only=if_due)
     ov = ck.overview()
     for key, outcome in res.items():
         console.print(f"{key}: {outcome}")
@@ -2091,6 +2097,21 @@ def book_check(code: str | None = typer.Argument(None, help="One code; default e
     console.print(f"{n_bad} case(s) with a diverging kill list" if n_bad else "every compared case has one list")
 
 
+@book_app.command("restarted")
+def book_restarted(reason: str = typer.Option(..., "--reason", help="Why the log was replaced, in one sentence.")) -> None:
+    """Record that the log file was replaced on purpose (lost and rebuilt, moved). The old heads stay on file and the
+    restart is shown on the data-health page; from here on the new log is the one that is checked."""
+    _setup()
+    from osloquant import judgements as jg
+
+    check = jg.verify()
+    if not check.ok:
+        console.print("[red]the log does not verify; restore it first[/red]")
+        raise typer.Exit(1)
+    p = jg.record_restart(check, reason)
+    console.print(f"recorded in {p.name}: {check.rows} rows, head {check.head[:16]}")
+
+
 @book_app.command("verify")
 def book_verify() -> None:
     """Check that no logged row was changed, removed or reordered."""
@@ -2158,10 +2179,18 @@ def book_weekly(
     date: str | None = typer.Option(None, help="Any day of the week to summarise (default: the week just ended – this week on a weekend, last week from Monday)."),
     open_page: bool = typer.Option(False, "--open", help="Open the HTML page in the browser."),
     notify: bool = typer.Option(False, "--notify", help="Show a Windows notification with the count of missed judgements."),
+    if_missing: bool = typer.Option(False, "--if-missing", help="Only when the week just ended has no summary: the evening task writes the one a stopped Sunday run left out."),
 ) -> None:
     """The Sunday summary: what changed, judgements logged, and judgements that should have been logged."""
     _setup()
     import pandas as pd
+
+    if if_missing:
+        from osloquant.dashboard import weekly as wk
+
+        if wk.path_for(pd.Timestamp(date) if date else None).exists():
+            console.print("weekly summary: already written")
+            return
     from rich.markdown import Markdown
 
     from osloquant import signals as sg
@@ -2303,15 +2332,62 @@ def chief_run(write: bool = typer.Option(False, "--write", help="Store the run i
         console.print(f"written: {ch.write_run(doc)}")
 
 
+@app.command()
+def backup(
+    to: Path = typer.Option(None, "--to", help="Folder for the copies (default: backup: in dashboard.yaml, else osloquant-backup beside the home folder)."),
+    check: Path = typer.Option(None, "--check", help="Read this copy back against its checksums; writes nothing."),
+    restore: Path = typer.Option(None, "--restore", help="Unpack this copy into the empty folder given with --into."),
+    into: Path = typer.Option(None, "--into", help="Where --restore unpacks; never over a folder with files in it."),
+) -> None:
+    """A dated zip of what cannot be fetched again (DECISIONS D81): the judgement log, research book, watchlist, desk
+    and fund files, cases and reports. Not the price store, not keys. Fourteen days are kept, then one copy a week."""
+    _setup()
+    from osloquant import backup as bu
+
+    try:
+        if check:
+            problems = bu.check(check)
+            for p in problems:
+                console.print(f"[red]{p}[/red]")
+            if problems:
+                raise typer.Exit(1)
+            console.print(f"[green]ok[/green] {check.name}")
+        elif restore:
+            if not into:
+                raise typer.BadParameter("--restore needs --into <empty folder>")
+            console.print(f"{bu.restore(restore, into)} files unpacked into {into}")
+        else:
+            r = bu.create(to)
+            console.print(f"backup ok: {r['files']} files, {r['bytes'] / 1e6:.1f} MB -> {r['path']}", soft_wrap=True)
+            if r["removed"]:
+                console.print(f"old copies removed: {', '.join(r['removed'])}")
+            if not r["off_disk"]:
+                console.print("the copy is on the same disk as the original")
+    except (ValueError, RuntimeError, OSError) as e:
+        console.print(f"[red]backup failed: {e}[/red]")
+        raise typer.Exit(1) from None
+
+
 @app.command("app")
 def app_window(
     install: bool = typer.Option(False, "--install", help="Put an «Oslo Børs-dashbord» shortcut on the desktop and in the Start menu."),
+    ensure: bool = typer.Option(False, "--ensure", help="Only start the server if nothing answers; open no window (the evening task)."),
+    at_login: bool = typer.Option(False, "--at-login", help="Start the server, without a window, each time you log in (a shortcut in the Startup folder)."),
     port: int = typer.Option(8060),
 ) -> None:
     """Open the decision dashboard in its own app window, starting it in the background if it is not running (DECISIONS
     D45). With --install: create the desktop and Start-menu shortcuts that do the same with one click."""
     from osloquant.dashboard import desktop
 
+    if ensure:
+        console.print(f"dashboard: {desktop.ensure(port)}")
+        return
+    if at_login:
+        try:
+            console.print(f"starts at login: {desktop.install(port, ('Startup',), extra=' --ensure')[0]}", soft_wrap=True)
+        except RuntimeError as e:
+            raise typer.BadParameter(str(e)) from None
+        return
     if install:
         try:
             paths = desktop.install(port)

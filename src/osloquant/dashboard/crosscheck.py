@@ -39,6 +39,7 @@ YAHOO_GRACE_DAYS = 3             # Yahoo sometimes adds a dividend a day or two 
 NEWSWEB_PAUSE = 0.6              # seconds between NewsWeb requests, as the dividend audit
 BRREG_PAUSE = 0.5                # Brønnøysund states no limit; one request per company a week, gently
 GLEIF_PAUSE = 1.1                # GLEIF allows 60 requests a minute
+RETRY_DAYS = 3                   # a retry (--if-due) leaves accounts fetched this recently alone
 ORG_DAYS = 90                    # an organisation-number lookup is repeated after this many days
 CCY_DAYS = 180                   # Yahoo's reporting currency per company, asked again after this many days
 
@@ -460,7 +461,7 @@ def check_dividends(today: date | None = None, codes: list[str] | None = None, l
         try:
             msgs = _newsweb_list(code, start, today)
         except Exception as e:  # noqa: BLE001 – one issuer down keeps its cached notices
-            errors.append(f"NewsWeb {code}: {type(e).__name__}")
+            errors.append(f"NewsWeb {code}: {fd.why(e)}")
             if listed.get(code):
                 ok_codes.append(code)
             continue
@@ -478,7 +479,7 @@ def check_dividends(today: date | None = None, codes: list[str] | None = None, l
                     body = _newsweb_body(mid)
                     bodies += 1
                 except Exception as e:  # noqa: BLE001
-                    errors.append(f"NewsWeb melding {mid}: {type(e).__name__}")
+                    errors.append(f"NewsWeb melding {mid}: {fd.why(e)}")
                     continue
             parsed = parse_notice(title, body, published)
             del body                                                # the text is read, never kept
@@ -495,7 +496,7 @@ def check_dividends(today: date | None = None, codes: list[str] | None = None, l
     try:
         rates = fetch_nb_rates(want, since - timedelta(days=14), today)
     except Exception as e:  # noqa: BLE001 – without rates the foreign amounts are listed, not compared
-        errors.append(f"Norges Bank: {type(e).__name__}")
+        errors.append(f"Norges Bank: {fd.why(e)}")
     yahoo, splits = yahoo_dividends(codes, since)
     rows = compare_dividends(list(notices.values()), yahoo, rates, ok_codes, since, today, splits)
     return {"items": rows, "notices": notices, "listed_to": listed, "parser": PARSER, "since": f"{since:%Y-%m-%d}", "checked_on": f"{today:%Y-%m-%d}",
@@ -778,10 +779,11 @@ def _yahoo_currency(code: str, symbol: str, cache: dict, today: date) -> dict:
     return {"ccy": info.get("financialCurrency"), "fetched_at": _now(), "source": "Yahoo quote summary (financialCurrency)"}
 
 
-def check_statements(today: date | None = None, codes: list[str] | None = None, log=None) -> dict:
+def check_statements(today: date | None = None, codes: list[str] | None = None, log=None, missing_only: bool = False) -> dict:
     """Resolve the organisation numbers not resolved in the last 90 days, fetch every Norwegian company's accounts and
     compare. A failed fetch keeps the company's last good accounts. Raises when nothing at all could be compared or
-    kept, so a failed run keeps the old cache."""
+    kept, so a failed run keeps the old cache. ``missing_only``: ask again only for the accounts not fetched in the last
+    three days, so a retry after a bad evening is a few requests and not all of them."""
     today = today or datetime.now(UTC).date()
     uni = [u for u in universe() if not codes or u["code"] in codes]
     old = fd.read(STM_FILE) or {}
@@ -794,7 +796,7 @@ def check_statements(today: date | None = None, codes: list[str] | None = None, 
         names = newsweb_issuers()
         time.sleep(NEWSWEB_PAUSE)
     except Exception as e:  # noqa: BLE001 – the cached names are used
-        errors.append(f"NewsWeb utstederliste: {type(e).__name__}")
+        errors.append(f"NewsWeb utstederliste: {fd.why(e)}")
     for u in uni:
         code = u["code"]
         prev = orgs.get(code) or {}
@@ -804,8 +806,8 @@ def check_statements(today: date | None = None, codes: list[str] | None = None, 
         try:
             orgs[code] = resolve_org(code, names.get(code) or prev.get("legal_name"))
         except Exception as e:  # noqa: BLE001
-            errors.append(f"oppslag {code}: {type(e).__name__}")
-            orgs.setdefault(code, {"code": code, "status": "feilet", "note": f"oppslaget feilet ({type(e).__name__})", "checked_at": _now()})
+            errors.append(f"oppslag {code}: {fd.why(e)}")
+            orgs.setdefault(code, {"code": code, "status": "feilet", "note": f"oppslaget feilet ({fd.why(e)})", "checked_at": _now()})
     fetched = 0
     for u in uni:
         code = u["code"]
@@ -815,9 +817,11 @@ def check_statements(today: date | None = None, codes: list[str] | None = None, 
         try:
             ccys[code] = _yahoo_currency(code, u["symbol"], ccys, today)
         except Exception as e:  # noqa: BLE001
-            errors.append(f"Yahoo-valuta {code}: {type(e).__name__}")
+            errors.append(f"Yahoo-valuta {code}: {fd.why(e)}")
         prev = accounts.get(org["orgnr"]) or {}
         if prev.get("unsupported") and (_days_ago(prev.get("fetched_at"), today) or 0) < ORG_DAYS:
+            continue
+        if missing_only and prev.get("fetched_at") and (_days_ago(prev["fetched_at"], today) or 0) < RETRY_DAYS:
             continue
         try:
             got = fetch_accounts(org["orgnr"])
@@ -827,7 +831,7 @@ def check_statements(today: date | None = None, codes: list[str] | None = None, 
             accounts[org["orgnr"]] = {"fetched_at": _now(), "records": [], "unsupported": str(e)}
             fetched += 1
         except Exception as e:  # noqa: BLE001 – the last good accounts are kept
-            errors.append(f"Brønnøysund {code}: {type(e).__name__}")
+            errors.append(f"Brønnøysund {code}: {fd.why(e)}")
         if log:
             log(f"{code}: {org.get('orgnr')} {len((accounts.get(org['orgnr']) or {}).get('records') or [])} accounts")
     norwegian = [u["code"] for u in uni if (orgs.get(u["code"]) or {}).get("status") == "norsk"]
@@ -849,7 +853,22 @@ def check_statements(today: date | None = None, codes: list[str] | None = None, 
 
 
 # ================================================================================================ running
-def run(which: tuple[str, ...] = ("dividends", "statements"), log=None) -> dict[str, str]:
+def due(which: str, now: datetime | None = None) -> bool:
+    """Has this check not run whole in the last week? A run with sources that failed along the way counts as not whole,
+    so it is tried again the next evening instead of standing as «delvis» until Sunday."""
+    from osloquant.dashboard import sources as src
+
+    runs = (src.runs().get(f"check_{which}") or {}).get("runs") or []
+    good = [r for r in runs if r.get("ok")]
+    if not good:
+        return True
+    if good[-1].get("note") or not runs[-1].get("ok"):
+        return True
+    at = datetime.strptime(good[-1]["t"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+    return (now or datetime.now(UTC)) - at > timedelta(days=src.WEEKLY_DAYS)
+
+
+def run(which: tuple[str, ...] = ("dividends", "statements"), log=None, missing_only: bool = False) -> dict[str, str]:
     """Run the checks; each result is cached, each attempt is in the run log. A failed check keeps its old cache."""
     from osloquant.dashboard import sources as src
 
@@ -858,7 +877,8 @@ def run(which: tuple[str, ...] = ("dividends", "statements"), log=None) -> dict[
         if key not in which:
             continue
         try:
-            doc = src.timed(f"check_{key}", lambda fn=fn: fn(log=log))
+            kw = {"missing_only": True} if missing_only and key == "statements" else {}
+            doc = src.timed(f"check_{key}", lambda fn=fn, kw=kw: fn(log=log, **kw))
             fd.write(file, doc)
             out[key] = "ok" + (f" ({len(doc['errors'])} feil underveis)" if doc.get("errors") else "")
         except Exception as e:  # noqa: BLE001
@@ -880,8 +900,22 @@ def statement_flags(doc: dict | None, code: str | None = None) -> list[dict]:
     for c in (doc or {}).get("items") or []:
         if code is not None and c["code"] != code:
             continue
-        out += [{**r, "code": c["code"], "org": c["org"], "fetched_at": c.get("accounts_fetched_at")} for r in c["rows"] if r["over"]]
+        balance = balance_agrees(c["rows"])
+        out += [{**r, "code": c["code"], "org": c["org"], "fetched_at": c.get("accounts_fetched_at"), "balance_ok": balance.get(r["year"], False)}
+                for r in c["rows"] if r["over"]]
     return out
+
+
+def balance_agrees(rows: list[dict]) -> dict[str, bool]:
+    """Per year: do total assets and equity both agree within the tolerance? The balance sheet has one definition; the
+    result lines do not (minority share, discontinued operations taken out, one-off items moved), and Yahoo shows the
+    newest restated year while Brønnøysund holds the accounts as filed. So a result line that differs over an agreeing
+    balance is the same set of accounts cut differently, and a year whose balance differs is the one to look at (D81)."""
+    by: dict[str, dict] = {}
+    for r in rows:
+        if r["metric"] in ("assets", "equity"):
+            by.setdefault(r["year"], {})[r["metric"]] = r["diff"]
+    return {y: len(m) == 2 and all(d is not None and abs(d) <= TOLERANCE for d in m.values()) for y, m in by.items()}
 
 
 def problem_lines(ov: dict) -> list[str]:
@@ -892,7 +926,9 @@ def problem_lines(ov: dict) -> list[str]:
     if df:
         out.append(f"kontroll: {len(df)} utbytter der Yahoo og NewsWeb ikke stemmer ({', '.join(sorted({r['code'] for r in df})[:8])}) – se Kontroller")
     if sf:
-        out.append(f"kontroll: {len(sf)} årstall der Yahoo og Brønnøysund avviker over 2 % ({', '.join(sorted({r['code'] for r in sf})[:8])}) – se Kontroller")
+        bad = sorted({f"{r['code']} {r['year']}" for r in sf if not r["balance_ok"]})
+        if bad:
+            out.append(f"kontroll: {len(bad)} årsregnskap der også balansen hos Yahoo og Brønnøysund avviker, eller mangler ({', '.join(bad[:8])}) – se Kontroller")
     return out
 
 
@@ -1010,7 +1046,7 @@ def block_html(ov: dict) -> str:
                      + f'<div class="src">Kontrollert {E(stempel(d.get("fetched_at")) if d.get("fetched_at") else "–")}. {E(d.get("source", ""))}. Beløp i annen valuta er regnet om med Norges Banks kurs '
                      'på eks-datoen (siste fixing før, når dagen ikke har en). Selskaper som erklærer i USD og betaler i NOK fastsetter kronebeløpet med en annen kurs, så et avvik '
                      'litt over 2 % kan komme derfra. Lageret endres ikke av kontrollen.'
-                     + (f' Feil underveis: {E("; ".join(d["errors"][:6]))}.' if d.get("errors") else "") + '</div>')
+                     + (f' Feil underveis: {E("; ".join(fd.group_errors(d["errors"])[:6]))}.' if d.get("errors") else "") + '</div>')
     if s is not None:
         comps = s.get("items") or []
         fl = statement_flags(s)
@@ -1040,10 +1076,15 @@ def block_html(ov: dict) -> str:
 
         overview_rows = "".join(
             f'<tr><td>{link(code)}</td><td>{len(rs)}</td><td class="l" style="white-space:normal">{E(lines(rs))}</td>'
-            f'<td class="l" style="white-space:normal">{E("; ".join(sorted({r["note"] for r in rs if r.get("note")})))}</td></tr>'
-            for code, rs in sorted(by_code.items(), key=lambda kv: -len(kv[1])))
+            f'<td class="l" style="white-space:normal">{E("; ".join(([] if all(r["balance_ok"] for r in rs) else ["balansen avviker " + ", ".join(sorted({r["year"] for r in rs if not r["balance_ok"]}))]) + sorted({r["note"] for r in rs if r.get("note")})))}</td></tr>'
+            for code, rs in sorted(by_code.items(), key=lambda kv: (all(x["balance_ok"] for x in kv[1]), -len(kv[1]))))
+        off = sorted({f"{r['code']} {r['year']}" for r in fl if not r["balance_ok"]})
+        same = sum(r["balance_ok"] for r in fl)
+        verdict = ((f'<p><b>Se på disse:</b> {E(", ".join(off))} – også balansen avviker eller mangler.</p>' if off else "")
+                   + (f'<p>De andre {same} tallene er resultatlinjer i år der sum eiendeler og egenkapital stemmer i begge kilder: samme regnskap, men linjene er '
+                      'avgrenset ulikt (minoritetens andel, avviklet virksomhet skilt ut, engangsposter flyttet), eller Yahoo viser omarbeidede tall. Hvilken av dem er ikke undersøkt.</p>' if same else ""))
         parts.append(f'<h4>Årsregnskap: Yahoo mot Brønnøysund</h4><p>{len(comps)} selskaper – {E(summary)}. {compared} tall sammenlignet; '
-                     f'<b>{len(fl)} avviker over 2 %</b> i {len(by_code)} selskaper' + (f' ({E(per_metric)})' if per_metric else "") + '.</p>'
+                     f'<b>{len(fl)} avviker over 2 %</b> i {len(by_code)} selskaper' + (f' ({E(per_metric)})' if per_metric else "") + '.</p>' + verdict
                      + (f'<table class="odds"><thead><tr><th>Aksje</th><th>Avvik</th><th class="l">Tall og år (Yahoo mot Brønnøysund)</th><th class="l">Merknad</th></tr></thead>'
                         f'<tbody>{overview_rows}</tbody></table>'
                         f'<details><summary>Hvert avvik med begge kilder, datoer og lenker</summary><table class="odds"><thead><tr><th>Aksje</th><th>År</th><th class="l">Tall</th>'
@@ -1055,7 +1096,7 @@ def block_html(ov: dict) -> str:
                      '(Yahoos tall er i hele enheter av rapporteringsvalutaen, som Brønnøysunds); et selskap med bare morselskapets regnskap eller med en annen valuta sammenlignes ikke. '
                      'Egenkapital: Yahoos aksjonærenes egenkapital pluss minoritetsinteresser. Driftsresultat og driftsinntekter godtas når Yahoos EBIT eller Brønnøysunds '
                      'salgsinntekter stemmer, og det står i merknaden. Organisasjonsnummeret gjettes aldri. Lageret endres ikke av kontrollen.'
-                     + (f' Feil underveis: {E("; ".join(s["errors"][:6]))}.' if s.get("errors") else "") + '</div>')
+                     + (f' Feil underveis: {E("; ".join(fd.group_errors(s["errors"])[:6]))}.' if s.get("errors") else "") + '</div>')
     return '<div class="card" id="kontroller"><h3>Kontroller</h3>' + "".join(parts) + '</div>'
 
 
@@ -1071,7 +1112,9 @@ def stock_line(code: str, ov: dict | None = None) -> str:
     if df:
         what.append(f"{len(df)} {'utbytte' if len(df) == 1 else 'utbytter'} der Yahoo og NewsWeb ikke stemmer")
     if sf:
-        what.append(f"{len(sf)} årstall som avviker over 2 % fra Brønnøysund")
+        off = sorted({r["year"] for r in sf if not r["balance_ok"]})
+        what.append(f"{len(sf)} tall som avviker over 2 % fra Brønnøysund"
+                    + (f", også balansen i {', '.join(off)}" if off else " – balansen stemmer, så det er linjene som er avgrenset ulikt"))
     items = "".join(f'<li>Utbytte – {E(", ".join(r["issues"]))}: NewsWeb {c[0]}; kurs {c[1]}; Yahoo {c[2]}</li>' for r in df for c in [dividend_cells(r)])
     items += "".join(f'<li>{E(r["label"])} {E(r["year"])}: Yahoo {c[0]} mot Brønnøysund {c[1]} ({r["diff"] * 100:+.1f} %)'
                      + (f' – {E(r["note"])}' if r.get("note") else "") + '</li>' for r in sf for c in [statement_cells(r)])
