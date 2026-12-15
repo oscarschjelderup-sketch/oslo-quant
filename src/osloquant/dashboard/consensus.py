@@ -32,8 +32,7 @@ from datetime import UTC, date, datetime, timedelta
 from importlib import resources
 from urllib.parse import urljoin, urlsplit
 
-import yaml
-
+from osloquant import yamltext
 from osloquant.dashboard import feeds as fd
 
 REGISTRY = "consensus_sources.yaml"
@@ -55,7 +54,7 @@ E = _html.escape
 # ------------------------------------------------------------------------------------------------ the registry
 def registry() -> dict:
     text = resources.files("osloquant").joinpath(f"resources/{REGISTRY}").read_text(encoding="utf-8")
-    return yaml.safe_load(text) or {}
+    return yamltext.load(text) or {}
 
 
 def entries(status: str | None = None) -> dict[str, dict]:

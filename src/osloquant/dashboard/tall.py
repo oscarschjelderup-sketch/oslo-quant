@@ -73,6 +73,41 @@ def norske_grupper(page_html: str) -> str:
     return _pass(page_html, _groups)
 
 
+#: The signals as a person reads them (D81). The English names are the keys in the odds file, the state file and the desk's
+#: stored runs, so only what is shown is translated; every name is a phrase no headline uses.
+SIGNALS_NO = {"Breakout 60d high + volume": "Brudd over 60-dagers høy med volum", "Breakout 20d high + volume": "Brudd over 20-dagers høy med volum",
+              "New 52-week high": "Ny 52-ukers høy", "Rising channel entry": "Inn i stigende kanal", "Golden cross MA 20/60": "Gullkryss MA 20/60",
+              "Breakdown below 60d low": "Brudd under 60-dagers lav", "Death cross MA 20/60": "Dødskryss MA 20/60",
+              "Drawdown 10% from 60d high": "Fall på 10 % fra 60-dagers høy", "Falling channel entry": "Inn i fallende kanal"}
+_NUM = r"([+\-" + MINUS + r"]?\d+(?:[.,]\d+)?)"
+_DETAILS = (
+    (re.compile(rf"\bclose {_NUM} (above|below) the (\d+)-day (high|low) {_NUM}"),
+     lambda m: f"slutt {m[1]} {'over' if m[2] == 'above' else 'under'} {m[3]}-dagers {'høy' if m[4] == 'high' else 'lav'} {m[5]}"),
+    (re.compile(rf"\bvolume {_NUM}x the (\d+)-day average"), r"volum \1 ganger snittet over \2 dager"),
+    (re.compile(rf"\b(\d+)-day channel slope {_NUM}\s?%/yr"), r"\1-dagers kanal, helling \2 % i året"),
+    (re.compile(rf"\bMA20 {_NUM} vs MA60 {_NUM}"), r"MA20 \1 mot MA60 \2"),
+    (re.compile(rf"{_NUM}\s?% below the (\d+)-day high"), r"\1 % fra \2-dagers høy"),
+)
+
+
+def _signals(s: str) -> str:
+    if len(s) < 12:
+        return s
+    for eng, nor in SIGNALS_NO.items():
+        if eng in s:
+            s = s.replace(eng, nor)
+    if "-day" in s or "MA20" in s:
+        for pat, rep in _DETAILS:
+            s = pat.sub(rep, s)
+    return s
+
+
+def norske_signaler(page_html: str) -> str:
+    """The signal names and their one-line detail in Norwegian. Run before ``norske_tall``: the percentages are the
+    code's own here, and the number pass then gives them their final form."""
+    return _pass(page_html, _signals)
+
+
 def norske_tall(page_html: str) -> str:
     """Every number a person reads on the page in the Norwegian form. See the module text for what is left alone."""
     return _pass(page_html, _text)

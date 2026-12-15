@@ -232,3 +232,45 @@ def test_ensure_starts_the_server_only_when_it_is_down_and_opens_nothing(home, m
     assert dt.ensure() == "already running" and started == []
     monkeypatch.setattr(dt, "is_up", lambda port=8060: False)
     assert dt.ensure() == "started" and started == [8060]
+
+
+# ------------------------------------------------------------------------------------------------ what a person reads
+def test_signals_are_shown_in_norwegian_and_keep_their_keys():
+    import numpy as np
+
+    from osloquant import signals as sg
+    from osloquant.dashboard.tall import SIGNALS_NO, norske_signaler, norske_tall
+
+    days = pd.bdate_range("2025-01-01", periods=300)
+    c = pd.DataFrame({"AAA": np.linspace(100, 200, 300)}, index=days)
+    P = {k: c.copy() for k in ("open", "high", "low", "close", "volume")}
+    ind = sg.indicators(P)
+    frames = sg.signal_frames(P, ind)
+    assert set(frames) == set(SIGNALS_NO)                              # a new signal needs its Norwegian name
+    show = lambda s: norske_tall(norske_signaler(f"<p>{s}</p>"))  # noqa: E731
+    for name in frames:
+        shown = show(f"{name}: {sg._detail(name, 'AAA', days[-1], P, ind)}").replace("\u00a0", " ")
+        assert SIGNALS_NO[name] in shown and not any(w in shown for w in ("close", "above", "below", "volume ", "average", "slope", " vs ", "-day")), shown
+    assert show("Breakdown below 60d low close 289.00 below the 60-day low 295.60") == "<p>Brudd under 60-dagers lav slutt 289,00 under 60-dagers lav 295,60</p>"
+    assert show("120-day channel slope -37%/yr; RSI 45") == "<p>120-dagers kanal, helling −37\u00a0% i året; RSI 45</p>"
+    assert show("Volume up as Norway closes the day") == "<p>Volume up as Norway closes the day</p>"
+    link = '<a href="/x?s=New 52-week high">Ny</a>'
+    assert norske_signaler(link) == link                               # only the text, never an address
+
+
+@pytest.mark.parametrize(("title", "kind"), [
+    ("Outlet Group Holding ASA: Revenue update for November 2026", "driftstall"),
+    ("Norwegian Air Shuttle ASA (NAS) - Traffic Figures for November 2026", "driftstall"),
+    ("Höegh Autoliners ASA (HAUTO) - November 2026 Trading Update", "driftstall"),
+    ("Equinor updates 2026 production guidance following temporary shut-ins", "driftstall"),
+    ("Panoro Energy - Trading Statement and Operations Update", "driftstall"),
+    ("Status update share buyback program", "børsmelding"),
+    ("HAFNIA LIMITED: Updated key information relating to dividend for the third quarter 2026", "børsmelding"),
+    ("Equinor ASA: Notifiable trading", "børsmelding"),
+    ("OKEA ASA - Trading ex. dividend of NOK 2.00 today", "børsmelding"),
+])
+def test_monthly_operating_figures_weigh_more_than_a_formality(title, kind):
+    from osloquant.dashboard import news as nw
+
+    w, k = nw.kind_of({"title": title, "category": "ADDITIONAL REGULATED INFORMATION REQUIRED TO BE DISCLOSED UNDER THE LAWS OF A MEMBER STATE"})
+    assert k == kind and (w == 4) == (kind == "driftstall")

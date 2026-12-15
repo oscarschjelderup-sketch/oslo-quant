@@ -349,14 +349,14 @@ def page(title: str, active: str, body: str, generated: datetime | None = None, 
     note = ('<div class="src">Statisk kopi skrevet av kveldsoppgaven. Det levende dashbordet: <code>oq dashboard</code> → '
             '<a href="http://127.0.0.1:8060/">http://127.0.0.1:8060/</a></div>') if static else ''
     gen = f'<div class="src">Generert {dato_tid((generated or datetime.now()), True)}. Privat: research book og vurderingsloggen leses fra ~/osloquant-home og publiseres aldri.</div>{note}'
-    from osloquant.dashboard.tall import norske_grupper, norske_tall
+    from osloquant.dashboard.tall import norske_grupper, norske_signaler, norske_tall
 
-    return norske_grupper(norske_tall(norske_datoer(f"""<!doctype html><html lang="no"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+    return norske_grupper(norske_tall(norske_signaler(norske_datoer(f"""<!doctype html><html lang="no"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{E(title)} – Oslo Børs dashboard</title>{icon}<style>{CSS}</style>{plotly}</head><body><div class="wrap">
 <nav class="top"><span class="brand">Oslo Børs<span class="long"> · beslutninger</span></span><span class="links">{nav}</span>{search}</nav>
 {body}
 <div class="foot">{gen}<div class="src">Kurser: daglige sluttkurser fra Yahoo Finance via oslo-quant-lageret – forsinket, ikke sanntid. Signaloddsene er målt på lagerets egen historikk (oq signals score). Ingenting her handler eller gir råd.</div></div>
-</div>{ALIGN_SCRIPT}{FIT_SCRIPT}</body></html>""")))
+</div>{ALIGN_SCRIPT}{FIT_SCRIPT}</body></html>"""))))
 
 
 #: Every table on every page: a column where most cells are text is left-aligned, a column of numbers stays right-aligned.
@@ -510,9 +510,9 @@ def today_page(ctx: dict, static: bool = False) -> str:
     alerts = ctx["alerts"]
     book = ctx["book_codes"]
     first = [a for a in alerts if a.code in book] + [a for a in alerts if a.code not in book]
-    row = lambda a: (f'<div class="alert"><b>{L(a.code)}</b><span>{E(a.name)} · <b>{E(a.signal)}</b> · {a.session} at {a.price:.2f}'  # noqa: E731
-                     + (' <span class="chip info">book</span>' if a.code in book else '') + '</span>'
-                     f'<span class="chip {chip_class(a)} odds">{pct(a.exc20)} / {pct(a.exc60)} · hit {pct(a.hit20, 0, False)}{_n(a)}</span>'
+    row = lambda a: (f'<div class="alert"><b>{L(a.code)}</b><span>{E(a.name)} · <b>{E(a.signal)}</b> · {a.session}, kurs {a.price:.2f}'  # noqa: E731
+                     + (' <span class="chip info">i research book</span>' if a.code in book else '') + '</span>'
+                     f'<span class="chip {chip_class(a)} odds">{pct(a.exc20)} / {pct(a.exc60)} · treff {pct(a.hit20, 0, False)}{_n(a)}</span>'
                      f'<span class="d">{E(a.detail)}{robustness_line(a.signal)}</span></div>')
     mine = [a for a in first if a.code in book]
     rest = [a for a in first if a.code not in book]

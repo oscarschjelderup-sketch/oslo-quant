@@ -14,6 +14,7 @@ import json
 import re
 import urllib.request
 from datetime import UTC, datetime, timedelta
+from functools import lru_cache
 from pathlib import Path
 
 from osloquant import judgements as jg
@@ -80,16 +81,21 @@ def news_keys(code: str, name: str) -> list[str]:
 
 def mentions(title: str, code: str, names: dict[str, str]) -> bool:
     """Does a headline name this company? `names` is the universe (code -> name), used to strip longer names."""
-    keys = news_keys(code, names.get(code, code))
-    for other_name in NEWS_NOT.get(code, ()):
-        title = title.replace(other_name, " ")
-    for other, oname in names.items():
-        if other == code:
-            continue
-        for ok in news_keys(other, oname):
-            if any(k in ok and len(ok) > len(k) for k in keys):
-                title = title.replace(ok, " ")
-    return any(re.search(rf"(?<!\w){re.escape(k)}(?!\w)", title) for k in keys)
+    keys, longer, pattern = _name_plan(code, tuple(names.items()))
+    if not any(k in title for k in keys):           # most headlines, most companies: nothing to strip or search (D81)
+        return False
+    for name in longer:
+        title = title.replace(name, " ")
+    return bool(pattern.search(title))
+
+
+@lru_cache(maxsize=1024)
+def _name_plan(code: str, names: tuple) -> tuple[list[str], list[str], re.Pattern]:
+    """The company's own names, the longer names of others that contain one of them, and the whole-word search."""
+    keys = news_keys(code, dict(names).get(code, code))
+    longer = list(NEWS_NOT.get(code, ()))
+    longer += [ok for other, oname in names if other != code for ok in news_keys(other, oname) if any(k in ok and len(ok) > len(k) for k in keys)]
+    return keys, longer, re.compile("|".join(rf"(?<!\w){re.escape(k)}(?!\w)" for k in keys))
 
 
 def company_news(code: str, name: str, names: dict[str, str] | None = None) -> dict | None:

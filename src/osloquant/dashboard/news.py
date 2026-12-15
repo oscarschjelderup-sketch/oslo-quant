@@ -43,6 +43,11 @@ CATEGORY = {
 REPORT_TITLE = re.compile(r"(?i)\b(q[1-4]|[1-4]q|first|second|third|fourth|1st|2nd|3rd|4th|første|andre|tredje|fjerde)[ -]?(quarter|kvartal)?\b.*\b(results?|resultat\w*|report|rapport)\b"
                           r"|\b(results?|resultat\w*) for (the )?(first|second|third|fourth|q[1-4])|kvartalsrapport|quarterly report|annual report|årsrapport")
 ROUTINE_TITLE = re.compile(r"(?i)buy-?back|tilbakekj[øo]p|share repurchase|invitation to|invitasjon til|presentation of|presentasjon av|financial calendar|finansiell kalender")
+#: monthly operating figures (D81). They are filed under «additional regulated information» like any formality, and they
+#: are the only hard numbers between two reports: Outlet's and Norwegian's months, Höegh's volumes.
+OPERATING_TITLE = re.compile(r"(?i)\btraffic figures|trafikktall|trading (update|statement)|revenue update|omsetningsoppdatering|(monthly|quarterly) (sales|volumes?|revenue)"
+                             r"|operation(s|al) update|(update|updates) (the )?(\w+ )?(production )?guidance|guidance (update|raised|lowered)|profit warning|resultatvarsel|driftsoppdatering"
+                             r"|harvest volumes?|slaktevolum|production (figures|volumes?|update)")
 MEDIA_WEIGHT = 2
 BOOK_BONUS, WATCH_BONUS = 2, 1
 VOL_WINDOW = 60
@@ -60,6 +65,8 @@ def kind_of(item: dict) -> tuple[int, str]:
     w, kind = CATEGORY.get(str(item.get("category") or "").upper().strip(), (2, "børsmelding"))
     if REPORT_TITLE.search(title) and not ROUTINE_TITLE.search(title):
         w, kind = max(w, 5), "rapport"
+    if OPERATING_TITLE.search(title) and w < 4:
+        w, kind = 4, "driftstall"
     if ROUTINE_TITLE.search(title):
         w = min(w, 1)
     return w, kind

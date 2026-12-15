@@ -17,8 +17,8 @@ from datetime import UTC, datetime, timedelta
 from importlib import resources
 
 import pandas as pd
-import yaml
 
+from osloquant import yamltext
 from osloquant.dashboard import feeds as fd
 from osloquant.dashboard.dates import dato, stempel
 
@@ -74,7 +74,7 @@ def bank_meetings(key: str) -> dict | None:
         return None
     p = resources.files("osloquant").joinpath(f"resources/{fname}")
     try:
-        return yaml.safe_load(p.read_text(encoding="utf-8")) or None
+        return yamltext.load(p.read_text(encoding="utf-8")) or None
     except (OSError, FileNotFoundError):
         return None
 
