@@ -923,8 +923,9 @@ def problem_lines(ov: dict) -> list[str]:
     out = []
     d, s = ov.get("dividends"), ov.get("statements")
     df, sf = dividend_flags(d), statement_flags(s)
+    df = [r for r in df if r.get("yahoo") is None or r.get("notice") is not None]     # a dividend only Yahoo has is no error in the prices (D81)
     if df:
-        out.append(f"kontroll: {len(df)} utbytter der Yahoo og NewsWeb ikke stemmer ({', '.join(sorted({r['code'] for r in df})[:8])}) – se Kontroller")
+        out.append(f"kontroll: {len(df)} utbytter som mangler hos Yahoo eller har et annet beløp enn på NewsWeb ({', '.join(sorted({r['code'] for r in df})[:8])}) – se Kontroller")
     if sf:
         bad = sorted({f"{r['code']} {r['year']}" for r in sf if not r["balance_ok"]})
         if bad:

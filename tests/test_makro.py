@@ -105,7 +105,7 @@ def test_the_macro_feed_keeps_what_it_could_not_fetch_and_names_it(home, monkeyp
     monkeypatch.setattr(fd, "_power_history", lambda old, today=None: hist)
     doc = fd.fetch_macro()
     assert set(doc["series"]) == (set(fd.MACRO_NB) | set(fd.MACRO_YAHOO) | {"laks", "kraft_no2", "esb"}) - {"gass_ttf"}
-    assert doc["errors"] == ["gass_ttf: ingen data fra Yahoo"]
+    assert doc["errors"] == ["gass_ttf: ingen data fra Yahoo – ingen tidligere verdi, serien mangler"]
     fd.write("macro", doc)
 
     def down(*a, **k):
@@ -113,7 +113,7 @@ def test_the_macro_feed_keeps_what_it_could_not_fetch_and_names_it(home, monkeyp
 
     monkeypatch.setattr(fd, "_nb_history", down)                                       # Norges Bank is down the next evening
     doc2 = fd.fetch_macro()
-    assert doc2["series"]["styringsrente"] == hist and any(e.startswith("styringsrente: TimeoutError") for e in doc2["errors"])
+    assert doc2["series"]["styringsrente"] == hist and any(e.startswith("styringsrente: tidsavbrudd") for e in doc2["errors"])
     for name in ("_yahoo_histories", "_salmon_history", "_power_history", "_ecb_history"):
         monkeypatch.setattr(fd, name, down)
     (fd.cache_dir() / "macro.json").unlink()

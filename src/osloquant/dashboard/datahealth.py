@@ -187,12 +187,19 @@ def report_health(cases) -> list[dict]:
     return out
 
 
+def _head_no(line: str) -> str:
+    import re
+
+    return re.sub(r"^recorded head at row (\d+) \((.+?)\) no longer matches the log$",
+                  r"det som ble registrert ved rad \1 (\2) står ikke lenger i loggen; ble filen byttet med vilje, skriv hvorfor med oq book restarted", line)
+
+
 def log_health() -> dict:
     rows = jg.read_log() if jg.log_path().exists() else []
     check = jg.verify() if rows else None
     heads_ok = jg.heads_consistent(check) if check else []
     last = max((r.get("logged_at", "") for r in rows), default=None)
-    return {"rows": len(rows), "chain_ok": None if check is None else check.ok, "problems": (check.problems if check else []) + list(heads_ok or []),
+    return {"rows": len(rows), "chain_ok": None if check is None else check.ok, "problems": (check.problems if check else []) + [_head_no(x) for x in heads_ok or []],
             "last_logged_at": last, "head": check.head[:16] if check else None, "restarts": jg.restarts()}
 
 

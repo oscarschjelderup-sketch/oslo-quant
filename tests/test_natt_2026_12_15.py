@@ -274,3 +274,27 @@ def test_monthly_operating_figures_weigh_more_than_a_formality(title, kind):
 
     w, k = nw.kind_of({"title": title, "category": "ADDITIONAL REGULATED INFORMATION REQUIRED TO BE DISCLOSED UNDER THE LAWS OF A MEMBER STATE"})
     assert k == kind and (w == 4) == (kind == "driftstall")
+
+
+def test_a_months_figures_stay_a_week_on_the_front_page_and_a_formality_three_days(home):
+    from types import SimpleNamespace
+
+    from osloquant.dashboard import news as nw
+
+    cat = "ADDITIONAL REGULATED INFORMATION REQUIRED TO BE DISCLOSED UNDER THE LAWS OF A MEMBER STATE"
+    item = lambda t, title: {"code": "AAA", "time": t, "title": title, "category": cat, "url": f"https://x/{title[:3]}"}  # noqa: E731
+    fd.write("announcements", {"items": [item("2026-12-11T07:00:00Z", "Revenue update for November"), item("2026-12-11T08:00:00Z", "Mandate announcement"),
+                                         item("2026-12-15T07:00:00Z", "Change of address"), item("2026-12-05T07:00:00Z", "Trading update for October")]})
+    days = pd.bdate_range("2026-06-01", "2026-12-15")
+    snap = SimpleNamespace(panel={"close": pd.DataFrame({"AAA": 100.0}, index=days)}, names={"AAA": "Alfa"})
+    html = nw.front_html(snap, {"AAA"}, set(), now=datetime(2026, 12, 15, 21, tzinfo=UTC))
+    assert html.count("Revenue update for November") == 1 and "Change of address" in html
+    assert "Mandate announcement" not in html and "October" not in html and html.index("Revenue update") < html.index("Change of address")
+
+
+def test_a_dividend_only_yahoo_has_is_listed_and_not_warned_about():
+    n, y = {"amount": 1.0}, {"date": "2026-04-22", "amount": 1.0}
+    doc = {"items": [{"code": "DNB", "notice": None, "yahoo": y, "flag": True}, {"code": "SOFF", "notice": n, "yahoo": None, "flag": True},
+                     {"code": "BWLPG", "notice": n, "yahoo": y, "flag": True}]}
+    (line,) = ck.problem_lines({"dividends": doc})
+    assert "2 utbytter" in line and "BWLPG, SOFF" in line and "DNB" not in line and len(ck.dividend_flags(doc)) == 3

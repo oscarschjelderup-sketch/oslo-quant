@@ -1552,3 +1552,35 @@ converted amount.
   `--force` on 9 Dec 2026 so the stored history follows the rule; the weekly run keeps it so.
 - **The weekly task** is registered again on the new PC (Sunday 18:00) and now has an hour, not twenty minutes: it
   records the statements, runs both checks and writes the summary.
+
+## D81. A copy of what cannot be fetched again, and jobs that finish what they started
+
+The night of 15 Dec 2026, a maintenance pass. What was found: no copy of the private home existed although the old one
+was lost with the old PC; the Sunday run of 13 Dec was stopped during the cross-checks, before the week's summary;
+the dashboard was down after every restart of the PC; a failed fetch said «URLError» and nothing else, so nobody could
+say why the ECB rate had been missing; and 142 statement differences stood as one warning nobody could act on.
+
+- **`oq backup`** writes one dated zip of the home without the price store, keys and logs, reads it back against its
+  checksums before it counts, and keeps fourteen days and then one copy a week for a year. The default folder is
+  `~/osloquant-backup`, on the same disk: it saves a deleted or damaged file, not a dead PC. `backup:` in
+  `dashboard.yaml` names another folder. The copy holds the private book, so a cloud folder is Oscar's choice.
+  `--check` reads a copy back; `--restore … --into` unpacks only into an empty folder.
+- **The jobs.** The Sunday run writes the summary first and runs the slow checks last. The evening run, after its
+  digest, takes the backup, writes a missing summary (`oq book weekly --if-missing`), finishes a check that did not run
+  whole in the last week (`oq data check --if-due`, only the accounts it lacks) and starts the dashboard if it is down
+  (`oq app --ensure`). `oq app --at-login` would start it at each login; it is not switched on.
+- **A failed fetch says why** («HTTP 503», «tidsavbrudd», «fant ikke adressen (DNS)»), never the address, which may
+  hold a key. Three or more with one reason are one line. A macro series with no earlier value is said to be missing.
+- **The statement check reads the balance first.** Assets and equity have one definition, the result lines do not. A
+  result line that differs over an agreeing balance is the same accounts cut differently and is explained in the table;
+  only a year whose balance differs or is missing is a warning (4 company-years instead of 142 figures). A dividend
+  only Yahoo has is likewise listed and not warned about.
+- **The judgement log's heads.** `oq book restarted --reason "…"` records that the log file was replaced on purpose.
+  Nothing is removed: the old heads stay, the restart and its reason are shown on the data-health page, and any later
+  change that nobody recorded is still a warning.
+- **News.** Monthly operating figures («Revenue update», «Traffic Figures», «Trading Update») weigh 4, not 2. Reports,
+  corporate events and operating figures on followed stocks stay on the front page for seven days, the rest for three.
+- **Signals in Norwegian** on the pages. The English names are still the keys in the odds file and the desk's runs.
+- **Speed.** Packaged YAML is parsed once per text, the headline matching has a plan per company, and coverage queries
+  and the returns table are kept until the store changes: a stock page went from 1.5–2.0 to 0.9–1.2 s the first time.
+- **`oq doctor`** includes the weekly task, and no longer fails because the paper accounts' tasks are not on this PC.

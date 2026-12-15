@@ -69,6 +69,6 @@ def test_the_krone_index_rides_along_and_its_failure_never_costs_the_rates(home,
 
     monkeypatch.setattr(fd, "_nb_last", nb_without)
     doc = fd.fetch_fx()
-    assert doc["USDNOK"] == 9.41 and "I44" not in doc and doc["errors"] == ["I44: TimeoutError"]
+    assert doc["USDNOK"] == 9.41 and "I44" not in doc and doc["errors"] == ["I44: tidsavbrudd"]
     fd.write("fx", doc)
     assert "Kronekursindeks I44 (høyere = svakere krone)" not in [d["label"] for d in fd.sector_drivers()["Seafood"]]
