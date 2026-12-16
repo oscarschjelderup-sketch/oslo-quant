@@ -521,21 +521,42 @@ def record_head(check: Verification, when: datetime | None = None) -> Path:
     return p
 
 
-def heads_consistent(check: Verification) -> list[str]:
-    """Every recorded head must still be the hash of the row it pointed at (the log only grows)."""
+def record_restart(check: Verification, reason: str, when: datetime | None = None) -> Path:
+    """Say in the heads file that the log was replaced on purpose, and why (D81). Nothing is removed: the heads from before
+    stay in the file, and the data-health page shows every restart for as long as the file exists."""
+    reason = " ".join(str(reason).split())
+    if not reason:
+        raise ValueError("a restart needs a reason")
     p = home() / HEADS_FILE
-    if not p.exists():
-        return []
-    rows = read_log()
-    problems = []
-    for line in p.read_text(encoding="utf-8").splitlines():
-        parts = dict(x.split("=", 1) for x in line.split()[1:])
-        n, head = int(parts["rows"]), parts["head"]
-        if n == 0:
+    with p.open("a", encoding="utf-8", newline="\n") as f:
+        f.write(f"{(when or datetime.now(UTC)).strftime('%Y-%m-%dT%H:%M:%SZ')} restart rows={check.rows} head={check.head} reason={reason}\n")
+    return p
+
+
+def _heads() -> list[dict]:
+    p = home() / HEADS_FILE
+    out = []
+    for line in p.read_text(encoding="utf-8").splitlines() if p.exists() else []:
+        if not line.strip():
             continue
-        if n > len(rows) or rows[n - 1].get("hash") != head:
-            problems.append(f"recorded head at row {n} ({line.split()[0]}) no longer matches the log")
-    return problems
+        body, _, reason = line.partition(" reason=")
+        stamp, *rest = body.split()
+        parts = dict(x.split("=", 1) for x in rest if "=" in x)
+        out.append({"at": stamp, "restart": "restart" in rest, "rows": int(parts["rows"]), "head": parts["head"], "reason": reason})
+    return out
+
+
+def restarts() -> list[dict]:
+    return [h for h in _heads() if h["restart"]]
+
+
+def heads_consistent(check: Verification) -> list[str]:
+    """Every recorded head must still be the hash of the row it pointed at (the log only grows). Heads from before the
+    last recorded restart belong to another file and are not compared; the restart itself is."""
+    heads, rows = _heads(), read_log()
+    last = max((i for i, h in enumerate(heads) if h["restart"]), default=0)
+    return [f"recorded head at row {h['rows']} ({h['at']}) no longer matches the log" for h in heads[last:]
+            if h["rows"] and (h["rows"] > len(rows) or rows[h["rows"] - 1].get("hash") != h["head"])]
 
 
 def monthly_markdown(book: list[dict], prices: Prices, table: pd.DataFrame, summary: dict, check: Verification,

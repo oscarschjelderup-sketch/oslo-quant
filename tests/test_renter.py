@@ -55,7 +55,7 @@ def test_the_macro_feed_keeps_the_ecb_rate_when_the_portal_fails(monkeypatch):
 
     monkeypatch.setattr(fd, "_ecb_history", down)
     doc2 = fd.fetch_macro()
-    assert doc2["series"]["esb"] == doc["series"]["esb"] and "esb: TimeoutError" in doc2["errors"]
+    assert doc2["series"]["esb"] == doc["series"]["esb"] and "esb: tidsavbrudd" in doc2["errors"]
     d = mc.BY_KEY["esb"]
     assert d.group == "Renter" and d.steps and d.source.startswith("ESB-statistikk")
 

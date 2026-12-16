@@ -51,6 +51,8 @@ oq desk run SATS         # the desk: six roles through a stock, a debate log, ne
 oq case build --all      # a light case for every company in the store, each with a quality grade (A/B/C)
 oq snapshot ../copy --cdn   # a static, clickable copy of the decision dashboard (outside the repo: it holds the book)
 oq app --install         # a desktop and Start-menu shortcut that opens the dashboard as an app window (Windows)
+oq app --ensure          # start the dashboard server if nothing answers, without a window
+oq backup                # a dated, checked zip of the private home without the price store and keys
 ```
 
 `oq record` can be run again at any time. It fetches only what is missing. Everything is stored as SQLite

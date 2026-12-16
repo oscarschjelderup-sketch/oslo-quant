@@ -296,7 +296,7 @@ def test_a_check_never_run_is_named_on_data_health_but_not_on_the_front_page(hom
 def test_oq_data_check_runs_and_prints_the_flags(home, monkeypatch):
     calls = []
 
-    def run(which, log=None):
+    def run(which, log=None, missing_only=False):
         calls.append(which)
         _flagged_docs()
         return {k: "ok" for k in which}

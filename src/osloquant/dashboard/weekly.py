@@ -180,6 +180,12 @@ def weekly_dir() -> Path:
     return d
 
 
+def path_for(day: pd.Timestamp | None = None) -> Path:
+    """Where the summary of that week (default: the week just ended) is or will be written."""
+    monday, _ = week_of((day or default_day(pd.Timestamp.now())).normalize())
+    return weekly_dir() / f"{monday:%G-W%V}.md"
+
+
 def write(day: pd.Timestamp | None = None) -> tuple[Path, Path, dict]:
     s = summary(day)
     stem = f"{s['monday']:%G-W%V}"

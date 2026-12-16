@@ -43,6 +43,11 @@ CATEGORY = {
 REPORT_TITLE = re.compile(r"(?i)\b(q[1-4]|[1-4]q|first|second|third|fourth|1st|2nd|3rd|4th|første|andre|tredje|fjerde)[ -]?(quarter|kvartal)?\b.*\b(results?|resultat\w*|report|rapport)\b"
                           r"|\b(results?|resultat\w*) for (the )?(first|second|third|fourth|q[1-4])|kvartalsrapport|quarterly report|annual report|årsrapport")
 ROUTINE_TITLE = re.compile(r"(?i)buy-?back|tilbakekj[øo]p|share repurchase|invitation to|invitasjon til|presentation of|presentasjon av|financial calendar|finansiell kalender")
+#: monthly operating figures (D81). They are filed under «additional regulated information» like any formality, and they
+#: are the only hard numbers between two reports: Outlet's and Norwegian's months, Höegh's volumes.
+OPERATING_TITLE = re.compile(r"(?i)\btraffic figures|trafikktall|trading (update|statement)|revenue update|omsetningsoppdatering|(monthly|quarterly) (sales|volumes?|revenue)"
+                             r"|operation(s|al) update|(update|updates) (the )?(\w+ )?(production )?guidance|guidance (update|raised|lowered)|profit warning|resultatvarsel|driftsoppdatering"
+                             r"|harvest volumes?|slaktevolum|production (figures|volumes?|update)")
 MEDIA_WEIGHT = 2
 BOOK_BONUS, WATCH_BONUS = 2, 1
 VOL_WINDOW = 60
@@ -60,6 +65,8 @@ def kind_of(item: dict) -> tuple[int, str]:
     w, kind = CATEGORY.get(str(item.get("category") or "").upper().strip(), (2, "børsmelding"))
     if REPORT_TITLE.search(title) and not ROUTINE_TITLE.search(title):
         w, kind = max(w, 5), "rapport"
+    if OPERATING_TITLE.search(title) and w < 4:
+        w, kind = 4, "driftstall"
     if ROUTINE_TITLE.search(title):
         w = min(w, 1)
     return w, kind
@@ -236,16 +243,21 @@ def source_line() -> str:
     got = lambda d: stempel(d["fetched_at"]) if d.get("fetched_at") else "ikke hentet"  # noqa: E731
     return (f'Børsmeldinger: Oslo Børs NewsWeb (hentet {got(ann)}). Overskrifter: E24, DN, Finansavisen og NRK via RSS (hentet {got(news)}); bare overskrift og lenke. '
             'Rekkefølgen er en vekt av type melding, kursbevegelsen den dagen målt mot aksjens egne dagsutslag, og om du følger aksjen. '
-            'Vekten sier hva som bør leses først, ikke hva som bør gjøres.')
+            'Rapporter, hendelser og driftstall om aksjene du følger står i sju dager, resten i tre. Vekten sier hva som bør leses først, ikke hva som bør gjøres.')
 
 
 def front_html(snap, book: set[str], watch: set[str], static: bool = False, now: datetime | None = None) -> str:
     """The front page's news: the heaviest items for the followed stocks, then the heaviest in the rest of the universe."""
     followed = set(book) | set(watch)
     mine = ranked(snap, followed, book, watch, days=3, now=now) if followed else []
+    # a report, a share issue or a month's figures is still news on Wednesday when it came on Friday (D81)
+    seen = {(x.get("code"), x.get("time"), x.get("title")) for x in mine}
+    mine += [x for x in (ranked(snap, followed, book, watch, days=7, now=now) if followed else [])
+             if x["base"] >= 4 and (x.get("code"), x.get("time"), x.get("title")) not in seen]
+    mine.sort(key=lambda x: (x["weight"], x.get("time", "")), reverse=True)
     top, rest_mine = mine[:6], mine[6:]
     others = [x for x in ranked(snap, set(snap.names) - followed, days=2, now=now) if x["weight"] >= MIDDLE][:8]
-    empty = ("Ingen børsmelding eller overskrift om aksjene du følger de siste tre dagene." if followed
+    empty = ("Ingen børsmelding eller overskrift om aksjene du følger de siste tre dagene, og ingen rapport eller driftstall siste uke." if followed
              else "Ingen aksjer i research book eller på overvåkningslisten ennå – legg til en under Overvåkning, så vises nyhetene deres her.")
     more = (f'<details><summary>{len(rest_mine)} til om aksjene du følger</summary>{list_html(rest_mine, "", static=static)}</details>' if rest_mine else "")
     other = (f'<details><summary>{len(others)} viktige meldinger om andre aksjer i universet (siste to dager)</summary>{list_html(others, "", static=static)}</details>'

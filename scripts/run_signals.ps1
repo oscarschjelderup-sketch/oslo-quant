@@ -66,4 +66,12 @@ $output = & $oq signals digest --notify --open --quiet 2>&1 | ForEach-Object { "
 $code = $LASTEXITCODE
 $output | Out-File -FilePath $log -Append -Encoding utf8
 "digest exit code $code" | Out-File -FilePath $log -Append -Encoding utf8
+
+# housekeeping (D81), after the digest so that nothing here can delay or stop it: a dated copy of what cannot be fetched
+# again, the Sunday summary and the cross-checks if the Sunday run was stopped, and the dashboard up again after a restart.
+foreach ($job in @(@("backup"), @("book", "weekly", "--if-missing"), @("data", "check", "--if-due"), @("app", "--ensure"))) {
+    $output = & $oq @job 2>&1 | ForEach-Object { "$_" }
+    $output | Out-File -FilePath $log -Append -Encoding utf8
+    "$($job -join ' ') exit code $LASTEXITCODE" | Out-File -FilePath $log -Append -Encoding utf8
+}
 exit $code

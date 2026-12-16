@@ -491,7 +491,7 @@ def technical_panel(code: str, ctx: dict) -> str:
                   f'{pct(a.exc20)} / {pct(a.exc60)} · treff {pct(a.hit20, 0, False)}{rd._n(a)}</span><span class="d">{E(a.detail)}{rd.bracket_line(a.signal)}</span></div>'
                   for a in ctx["alerts"]) or '<p class="empty">Ingen signal fra katalogen de siste 10 øktene.</p>'
     return (f'<div class="card"><h3>Indikatorer</h3>{table}{src}</div>'
-            f'<h2>Signaler siste 10 økter</h2><div class="card">{sig}<div class="src">Signalkatalogens egne navn (engelsk). «opp» og «risiko» er retningen oddsene er målt på, ikke et råd; fargen følger graden og fortegnet på meravkastningen (D23).</div></div>')
+            f'<h2>Signaler siste 10 økter</h2><div class="card">{sig}<div class="src">«Opp» og «risiko» er retningen oddsene er målt på, ikke et råd; fargen følger graden og fortegnet på meravkastningen (D23).</div></div>')
 
 
 # ------------------------------------------------------------------------------------------------ 5 Rapporter

@@ -36,14 +36,21 @@ if (-not (Test-Path $oq)) {
 $output = & $oq record --raw --finance --closed-only 2>&1 | ForEach-Object { "$_" }
 $output | Out-File -FilePath $log -Append -Encoding utf8
 "record --finance exit code $LASTEXITCODE" | Out-File -FilePath $log -Append -Encoding utf8
-# the cross-checks against NewsWeb and Brønnøysund (D78): they only report, a failure keeps last week's result
-$output = & $oq data check 2>&1 | ForEach-Object { "$_" }
-$output | Out-File -FilePath $log -Append -Encoding utf8
-"data check exit code $LASTEXITCODE" | Out-File -FilePath $log -Append -Encoding utf8
 $output = & $oq dashboard --refresh-only 2>&1 | ForEach-Object { "$_" }
 $output | Out-File -FilePath $log -Append -Encoding utf8
 $output = & $oq book weekly --open --notify 2>&1 | ForEach-Object { "$_" }
 $code = $LASTEXITCODE
 $output | Out-File -FilePath $log -Append -Encoding utf8
 "weekly exit code $code" | Out-File -FilePath $log -Append -Encoding utf8
+
+# what cannot be fetched again, in a dated zip (D81)
+$output = & $oq backup 2>&1 | ForEach-Object { "$_" }
+$output | Out-File -FilePath $log -Append -Encoding utf8
+
+# last, because it is the slow part (D81: on 13 Dec 2026 the run was stopped here, before the summary was written): the
+# cross-checks against NewsWeb and Brønnøysund (D78). They only report, a failure keeps last week's result, and the
+# evening task finishes what is missing.
+$output = & $oq data check 2>&1 | ForEach-Object { "$_" }
+$output | Out-File -FilePath $log -Append -Encoding utf8
+"data check exit code $LASTEXITCODE" | Out-File -FilePath $log -Append -Encoding utf8
 exit $code

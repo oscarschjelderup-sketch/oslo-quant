@@ -56,20 +56,24 @@ def _snapshot_cached(stamp: str) -> Snapshot:
     return Snapshot(P, sg.stock_names(), _sectors(), asof)
 
 
-def snapshot() -> Snapshot:
-    """The store's prices, cached until the store has a newer bar (the cache key is the newest bar's date)."""
-    # the price file's size and time say whether the store changed; the database query (55 ms) runs only then (D76)
+def coverage(schema: type) -> dict:
+    """``get_coverage``, asked again only when the table's file has changed: the query takes 50–160 ms and a stock page
+    made three of them (D76, D81)."""
     from osloquant import judgements as jg
     from osloquant.contract.api import get_coverage
     from osloquant.dashboard import speed
+
+    stamp = speed._stat(jg.home() / "data" / f"{schema.default_provider()}_{schema.__tablename__}.db")
+    if stamp == (0, 0):
+        return get_coverage(schema)
+    return dict(speed.memo(f"coverage.{schema.__tablename__}", (str(jg.home()), stamp), lambda: get_coverage(schema)))
+
+
+def snapshot() -> Snapshot:
+    """The store's prices, cached until the store has a newer bar (the cache key is the newest bar's date)."""
     from osloquant.domain import Stock1dAdjKdata
 
-    db = jg.home() / "data" / "yahoo_stock_1d_adj_kdata.db"
-    stamp = speed._stat(db)
-    if stamp == (0, 0):
-        return _snapshot_cached(str(get_coverage(Stock1dAdjKdata)["last"]))
-    last = speed.memo("snapshot.last", stamp, lambda: str(get_coverage(Stock1dAdjKdata)["last"]))
-    return _snapshot_cached(last)
+    return _snapshot_cached(str(coverage(Stock1dAdjKdata)["last"]))
 
 
 def _since(c: pd.Series, back: pd.Timestamp) -> float | None:
@@ -86,11 +90,11 @@ def quoted_closes() -> pd.DataFrame:
     """The quoted (unadjusted) closes of the last 420 days, codes as columns: what the share actually traded at. The
     adjusted series is a total-return index – right for returns over time, wrong for «the change today» on an ex-day
     and for «the highest price this year» (funn #30, #31). Empty when the quoted table has never been recorded."""
-    from osloquant.contract.api import get_coverage, get_data
+    from osloquant.contract.api import get_data
     from osloquant.domain import Stock1dKdata
 
     try:
-        cov = get_coverage(Stock1dKdata)
+        cov = coverage(Stock1dKdata)
         key = f"{cov['last']}|{cov['rows']}"
         if key not in _quoted_cache:
             df = get_data(Stock1dKdata, columns=["code", "timestamp", "close"], start_timestamp=pd.Timestamp.now().normalize() - pd.Timedelta(days=420))
@@ -118,9 +122,19 @@ def quoted_view(snap: Snapshot, code: str, quoted: pd.DataFrame | None = None) -
 
 
 def returns(snap: Snapshot) -> pd.DataFrame:
-    """Per code: last close, its date, and returns over 1, 5 and 21 sessions and the year to date."""
-    C = snap.panel["close"]
+    """Per code: last close, its date, and returns over 1, 5 and 21 sessions and the year to date. Kept while the
+    snapshot and the quoted closes are the same objects (D81): every stock page needs the whole table for one row."""
+    from osloquant.dashboard import speed
+
     quoted = quoted_closes()
+    if not speed.ENABLED:
+        return _returns(snap, quoted)
+    held = speed.memo("market.returns", (id(snap), id(quoted)), lambda: (snap, quoted, _returns(snap, quoted)))     # holding both keeps the ids theirs
+    return held[2].copy()
+
+
+def _returns(snap: Snapshot, quoted: pd.DataFrame) -> pd.DataFrame:
+    C = snap.panel["close"]
     rows = []
     for code in C.columns:
         c = C[code].dropna()

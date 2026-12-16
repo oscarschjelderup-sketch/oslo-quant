@@ -286,11 +286,11 @@ def _sensitivity_cached(stamp: str) -> pd.DataFrame:
 
 def sensitivities() -> pd.DataFrame:
     """The sensitivity table for the store's stocks, recomputed when the prices or the macro feed change."""
-    from osloquant.contract.api import get_coverage
+    from osloquant.dashboard import market as mk
     from osloquant.domain import Stock1dAdjKdata
 
     try:
-        last = get_coverage(Stock1dAdjKdata)["last"]
+        last = mk.coverage(Stock1dAdjKdata)["last"]
     except Exception:  # noqa: BLE001
         last = None
     return _sensitivity_cached(f"{last}|{(fd.read(FEED) or {}).get('fetched_at')}")

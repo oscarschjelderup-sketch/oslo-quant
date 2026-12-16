@@ -30,6 +30,8 @@ import numpy as np
 import pandas as pd
 import yaml
 
+from osloquant import yamltext
+
 BUY, RISK, INFO = "BUY", "RISK", "INFO"
 HORIZONS = (10, 20, 60)
 ROUND_TRIP_COST = 0.005
@@ -157,7 +159,7 @@ def load_odds(path: Path | None = None) -> dict:
     path = path or odds_path()
     if not path.exists():
         return {}
-    return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    return yamltext.load(path.read_text(encoding="utf-8")) or {}
 
 
 def scorecard(P: dict[str, pd.DataFrame], horizons=HORIZONS) -> pd.DataFrame:

@@ -110,11 +110,17 @@ def decisions(snap: mk.Snapshot, cases: list[bk.Case], alerts: list[sg.Alert], t
     book_codes = {c.code for c in cases}
     for a in alerts:
         if a.kind == sg.RISK and (a.code in book_codes or a.code in watched):
-            items.append(Item(a.code, "risk-signal", f"{a.name}: {a.signal}", f"{a.detail}. Historisk: {sg._fmt_odds(a)}.", 2))
+            items.append(Item(a.code, "risk-signal", f"{a.name}: {a.signal}", f"{a.detail}. Historisk: {_odds_no(a)}.", 2))
     return sorted(items, key=lambda i: (i.urgency, i.code))
 
 
 REPORT_DAYS = 21
+
+
+def _odds_no(a) -> str:
+    if a.exc20 is None:
+        return "ingen odds målt"
+    return f"meravkastning {a.exc20 * 100:+.1f} % / {a.exc60 * 100:+.1f} % etter 20 / 60 dager, treff {a.hit20 * 100:.0f} %"
 
 
 def report_items(cases: list[bk.Case], today: pd.Timestamp, days: int = REPORT_DAYS) -> list[Item]:
